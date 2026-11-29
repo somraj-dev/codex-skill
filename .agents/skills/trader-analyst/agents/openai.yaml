@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Analyst"
+  short_description: "Analyze SEC EDGAR XBRL quarterly earnings, margins, and 8-Ks."
+  default_prompt: "Use $trader-analyst to pull SEC EDGAR financials and earnings context."
+policy:
+  allow_implicit_invocation: true

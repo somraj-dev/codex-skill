@@ -1,0 +1,73 @@
+# Example Codex CLI MCP configuration for Somraj Day Trader
+# Copy the desired sections into ~/.codex/config.toml (Windows: %USERPROFILE%\.codex\config.toml)
+# and supply credentials ONLY via environment variables, never committed to git.
+
+# ---------------------------------------------------------------------------
+# 1. Alpaca MCP Server (Official, MIT: https://github.com/alpacahq/alpaca-mcp-server)
+# Prerequisite: `uv` installed (provides `uvx`) and Alpaca Paper API keys set in env:
+#   PowerShell:
+#     $env:ALPACA_API_KEY = "PK..."
+#     $env:ALPACA_SECRET_KEY = "..."
+# ---------------------------------------------------------------------------
+[mcp_servers.alpaca]
+command = "uvx"
+args = ["alpaca-mcp-server"]
+env_vars = ["ALPACA_API_KEY", "ALPACA_SECRET_KEY"]
+startup_timeout_sec = 15
+tool_timeout_sec = 60
+default_tools_approval_mode = "prompt"
+# Per-tool safety: block high-blast-radius / unsupported asset tools by default
+disabled_tools = [
+  "place_option_order",
+  "place_crypto_order",
+  "close_all_positions",
+  "cancel_all_orders",
+  "exercise_options_position",
+  "do_not_exercise_options_position",
+]
+
+[mcp_servers.alpaca.env]
+ALPACA_PAPER_TRADE = "true"
+ALPACA_TOOLSETS = "account,trading,stock-data"
+
+# Read-only tools may use approve; order-mutating tools MUST remain on prompt
+[mcp_servers.alpaca.tools.get_account_info]
+approval_mode = "approve"
+
+[mcp_servers.alpaca.tools.get_all_positions]
+approval_mode = "approve"
+
+[mcp_servers.alpaca.tools.get_open_position]
+approval_mode = "approve"
+
+[mcp_servers.alpaca.tools.get_orders]
+approval_mode = "approve"
+
+[mcp_servers.alpaca.tools.get_clock]
+approval_mode = "approve"
+
+[mcp_servers.alpaca.tools.get_stock_snapshot]
+approval_mode = "approve"
+
+[mcp_servers.alpaca.tools.get_stock_latest_quote]
+approval_mode = "approve"
+
+[mcp_servers.alpaca.tools.place_stock_order]
+approval_mode = "prompt"
+
+[mcp_servers.alpaca.tools.cancel_order_by_id]
+approval_mode = "prompt"
+
+[mcp_servers.alpaca.tools.replace_order_by_id]
+approval_mode = "prompt"
+
+[mcp_servers.alpaca.tools.close_position]
+approval_mode = "prompt"
+
+# ---------------------------------------------------------------------------
+# 2. Interactive Brokers (Remote MCP - Requires IBKR account & OAuth login)
+# Run `codex mcp login ibkr` after adding, and set "broker": "ibkr" in trader/config.json
+# ---------------------------------------------------------------------------
+# [mcp_servers.ibkr]
+# url = "https://api.ibkr.com/v1/api/mcp"
+# default_tools_approval_mode = "prompt"

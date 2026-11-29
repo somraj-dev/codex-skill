@@ -1,0 +1,25 @@
+# Runtime trading workspace & secrets (never commit live/paper state or credentials)
+trader/
+.env
+.env.*
+*.pem
+*.key
+
+# Python bytecode & test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

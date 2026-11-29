@@ -1,0 +1,18 @@
+# Project-scoped Codex CLI configuration for Somraj Day Trader
+# Codex reads this file when the project directory is trusted.
+# Never put API keys, broker secrets, or personal credentials in this file.
+
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+network_access = true
+
+# Optional broker MCP servers (configure credentials via OS environment variables
+# or user-level ~/.codex/config.toml — see mcp/README.md and mcp/codex_mcp_example.toml).
+#
+# [mcp_servers.alpaca]
+# command = "uvx"
+# args = ["alpaca-mcp-server"]
+# env_vars = ["ALPACA_API_KEY", "ALPACA_SECRET_KEY"]
+# default_tools_approval_mode = "prompt"

@@ -78,7 +78,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-UA = "Mozilla/5.0 (compatible; day-trader-skill/2.0; +https://github.com/Jakeschincariol/day-trader-skill)"
+UA = "Mozilla/5.0 (compatible; somraj-day-trader/2.0; +https://github.com/somraj-dev/somraj-day-trader)"
 PAUSE = 0.5          # seconds between requests: be polite to free endpoints
 BACKOFF = 5.0        # seconds to wait once after a 429
 HOSTS = ("query2", "query1")
@@ -346,7 +346,24 @@ def pct(a, q):
     return a[min(len(a) - 1, int(q * len(a)))]
 
 
-def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=2, side="buy"):
+def _net_r(outcome, entry, target, stop, close_px, r_target, risk, long, slippage_bps=0.0, commission=0.0):
+    """Compute trade R-multiple, applying optional round-trip slippage (bps) and per-share commission."""
+    if not slippage_bps and not commission:
+        if outcome == "target":
+            return r_target
+        if outcome == "stop":
+            return -1.0
+        return ((close_px - entry) if long else (entry - close_px)) / risk
+    slip = slippage_bps / 10000.0
+    exit_px = target if outcome == "target" else stop if outcome == "stop" else close_px
+    eff_entry = entry * (1.0 + slip) if long else entry * (1.0 - slip)
+    eff_exit = exit_px * (1.0 - slip) if long else exit_px * (1.0 + slip)
+    pnl = ((eff_exit - eff_entry) if long else (eff_entry - eff_exit)) - 2.0 * commission
+    return pnl / risk
+
+
+def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=2, side="buy",
+             slippage_bps=0.0, commission=0.0):
     """Monte Carlo replays of bars k+1..last. Same draws and order as the reel's sim.py."""
     long = side == "buy"
     risk = (entry - stop) if long else (stop - entry)
@@ -387,7 +404,7 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
     cnt = {x: outcomes.count(x) for x in ("target", "stop", "close")}
     green = sum(1 for o, p in zip(outcomes, closes)
                 if o == "target" or (o == "close" and (p > entry if long else p < entry)))
-    Rs = [r_target if o == "target" else -1.0 if o == "stop" else ((p - entry) if long else (entry - p)) / risk
+    Rs = [_net_r(o, entry, target, stop, p, r_target, risk, long, slippage_bps, commission)
           for o, p in zip(outcomes, closes)]
     srt = sorted(closes)
     # percentile bands per bar for the fan chart: a second run of 2,000 paths, same seed
@@ -448,7 +465,7 @@ def rule_stop(rule, oh, ol, entry, long):
     return cents_away(entry * (1 - frac) if long else entry * (1 + frac), long)
 
 
-def history_replay(sessions, rule, last, side="buy"):
+def history_replay(sessions, rule, last, side="buy", slippage_bps=0.0, commission=0.0):
     """The plan's rule on every past full session: entry = the first bar after the
     opening range to close beyond it (up to the --until bar), then stop first, then
     target, bar by bar, else the close at --until."""
@@ -475,8 +492,8 @@ def history_replay(sessions, rule, last, side="buy"):
                 oc = "target"
                 break
         cl = D[last]["c"]
-        R = ((t - e) if long else (e - t)) / risk if oc == "target" else -1.0 if oc == "stop" else \
-            ((cl - e) if long else (e - cl)) / risk
+        r_target = ((t - e) if long else (e - t)) / risk
+        R = _net_r(oc, e, t, s, cl, r_target, risk, long, slippage_bps, commission)
         trades.append({"date": d, "time": clock12(OPEN_MIN + 5 * (kk + 1)), "entry": e, "stop": s, "target": t,
                        "outcome": oc or "close", "R": round(R, 2)})
     return {
@@ -515,7 +532,7 @@ def load_plan(a, now_utc):
         src = "flags"
     else:
         if not os.path.exists(a.plan):
-            raise TMError("no plan at %s: run /trader-exit first, or pass --symbol --date --entry --stop "
+            raise TMError("no plan at %s: run $trader-exit first, or pass --symbol --date --entry --stop "
                           "--target --entry-time" % a.plan)
         try:
             with open(a.plan, encoding="utf-8") as fh:
@@ -676,12 +693,17 @@ def verdict_notes(mc):
     return notes
 
 
-def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=None, source="yahoo"):
+def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=None, source="yahoo",
+                 slippage_bps=0.0, commission=0.0):
     """Chart JSON text + a normalized plan -> the timemachine.json document."""
     if not 1 <= replays <= 1000000:
         raise TMError("--replays must be between 1 and 1,000,000")
     if not 0 <= window <= 10:
         raise TMError("--window must be between 0 and 10 bars")
+    if slippage_bps < 0 or math.isinf(slippage_bps) or math.isnan(slippage_bps):
+        raise TMError("--slippage-bps must be >= 0")
+    if commission < 0 or math.isinf(commission) or math.isnan(commission):
+        raise TMError("--commission must be >= 0")
     sym = plan["symbol"]
     result = chart_result(text, sym)
     meta, bars, dropped = parse_bars(result, now_utc)
@@ -721,15 +743,20 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
         raise TMError("only %d full session(s) of %s before %s in the data; the time machine needs at least %d"
                       % (len(sessions), sym, plan["date"], MIN_SESSIONS))
     pool = build_pool(sessions)
-    mc = simulate(pool, plan["entry"], plan["stop"], plan["target"], k, last, replays, seed, window, plan["side"])
+    mc = simulate(pool, plan["entry"], plan["stop"], plan["target"], k, last, replays, seed, window, plan["side"],
+                  slippage_bps=slippage_bps, commission=commission)
     mc = dict(mc, until=clock24(until_min), pool_sessions=len(sessions), pool_from=sessions[0][0],
               pool_to=sessions[-1][0],
               band_times=[clock24(OPEN_MIN + 5 * (j + 1)) for j in range(k, last + 1)])
+    if slippage_bps or commission:
+        mc["slippage_bps"] = slippage_bps
+        mc["commission"] = commission
     rule = resolve_rule(plan, entry_day)
     plan_out = {kk: v for kk, v in plan.items() if v is not None}
     if rule:
         plan_out["stop_rule"] = rule["stop_rule"]
-        history = history_replay(sessions, rule, last, plan["side"])
+        history = history_replay(sessions, rule, last, plan["side"],
+                                 slippage_bps=slippage_bps, commission=commission)
     else:
         history = {"sessions": len(sessions), "triggered": 0, "rule": None, "trades": [],
                    "note": "skipped: the history replay knows the opening-range breakout (orb) only, "
@@ -779,13 +806,18 @@ def report(doc):
         "  neither        %-8s still open at %s" % (pc(m["p_neither"]), until),
         "  green          %-8s target first, or %s the entry at %s" % (pc(m["p_green"]),
                                                                        "above" if long else "below", until),
+    ]
+    lines += [
         "",
         "  Price at %s: median %.2f, 90 %% of replays between %.2f and %.2f."
         % (until, m["median_close"], m["p5_close"], m["p95_close"]),
         "  Average R: %+.3f (R = the %.2f risk: %sR at the target, -1R at the stop)."
         % (m["avg_R"], p["risk_per_share"], ("+%g" % m["r_at_target"]), ),
-        "",
     ]
+    if m.get("slippage_bps") or m.get("commission"):
+        lines.append("  Transaction costs modeled: %g bps slippage/side, $%g commission/share/side."
+                     % (m.get("slippage_bps", 0.0), m.get("commission", 0.0)))
+    lines.append("")
     if h.get("rule"):
         ru = h["rule"]
         stop_words = {"or_mid": "opening-range midpoint", "or_low": "opening-range low",
@@ -874,7 +906,8 @@ def compute(a):
         text, source = read_offline(a.offline, plan["symbol"]), "offline"
     else:
         text, source = fetch_chart(plan["symbol"]), "yahoo"
-    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source)
+    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source,
+                        slippage_bps=a.slippage_bps, commission=a.commission)
 
 
 def cmd_run(a):
@@ -888,7 +921,7 @@ def cmd_run(a):
         print("\n".join(report(doc)))
         if a.write:
             print("Wrote %s." % a.write)
-        print("Next: /trader-budget sizes it to your budget and your max loss per trade.")
+        print("Next: $trader-budget sizes it to your budget and your max loss per trade.")
     return 0
 
 
@@ -929,6 +962,10 @@ def main(argv=None):
         p.add_argument("--seed", type=int, default=19)
         p.add_argument("--window", type=int, default=2, help="draw from the same time of day +- this many bars")
         p.add_argument("--until", help="end each replay at this time (default 16:00, the close)")
+        p.add_argument("--slippage-bps", type=float, default=0.0,
+                       help="round-trip slippage per side in basis points (default 0)")
+        p.add_argument("--commission", type=float, default=0.0,
+                       help="commission per share per side in dollars (default 0)")
         p.add_argument("--offline", metavar="FILE", help="a saved Yahoo chart JSON (.json or .json.gz), no network")
         p.add_argument("--now", help='pretend it is this time ("2026-10-19 10:15" New York, or ISO with Z)')
 

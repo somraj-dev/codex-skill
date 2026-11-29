@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Alerts"
+  short_description: "Manage NYSE clock checks, quotes, and stop/target price alerts."
+  default_prompt: "Use $trader-alerts to set up plan alerts or check market quotes and clock."
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Scanner"
+  short_description: "Scan US equities for daily and ORB chart setups."
+  default_prompt: "Use $trader-scanner to scan the market for daily or opening-range breakout setups."
+policy:
+  allow_implicit_invocation: true

@@ -1,216 +1,233 @@
-# The Day Trader skill
+# Somraj Day Trader — Codex CLI Edition
 
-11 Claude skills for day trading: scan thousands of charts, track breaking news, time every entry and exit, and replay every outcome before you risk a dollar.
+**11 OpenAI Codex CLI skills for quantitative day trading:** scan thousands of US equities, monitor breaking news and SEC 8-K filings, time entries bar by bar, plan stops and targets before entering, replay 10,000 simulated sessions before risking a dollar, size positions to strict loss limits, enforce pre-trade risk gates, and prepare paper-first broker tickets.
 
-Free, MIT, no signup, no API key. The tools are plain Python that read free
-public data: Yahoo Finance charts, Nasdaq Trader's symbol lists, SEC EDGAR
-and the House Clerk.
+> **Upstream Attribution:** Migrated to OpenAI Codex CLI from [Jakeschincariol/day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill) (MIT License, Copyright (c) 2026 Jake Schincariol). See [`docs/MIGRATION_AUDIT.md`](docs/MIGRATION_AUDIT.md) for the complete technical audit and migration record.
+>
+> **Repository Home:** [https://github.com/somraj-dev/somraj-day-trader](https://github.com/somraj-dev/somraj-day-trader)
 
-One scans thousands of charts for setups. Another tracks breaking news on
-every stock you watch. One watches a setup bar by bar and tells you the moment
-to get in, and another sets your stop and your target before you do. And the
-craziest one is the Time Machine: before you risk a dollar, it replays the
-rest of the session 10,000 times from the stock's own recent bars, plus every
-past day the same setup fired, and tells you the honest odds.
+---
 
-And no trade goes through until you say yes. Nothing in this pack can place
-an order on its own. Paper trading is the default.
+## 1. What Somraj Day Trader Is
 
-> **Looking for the original Trader skill?** Copy an investor's 13F, the
-> stock screener, tax lots and rebalancing live in
-> [github.com/Jakeschincariol/trader-skill](https://github.com/Jakeschincariol/trader-skill).
-> This repo is its day-trading sequel: the Trader skill v2.
+Somraj Day Trader is a **zero-pip-dependency, Python 3.8+ standard-library trading research and execution-safeguard toolkit** built natively for **OpenAI Codex CLI**. Every analytical engine runs locally against free public endpoints (Nasdaq Trader, Yahoo Finance, SEC EDGAR, US House Clerk) and passes structured JSON state inside a gitignored `trader/` workspace folder:
 
-## Install
+- **No trade goes through until you explicitly approve it.**
+- **Paper trading is the default** (`"paper": true`, `ALPACA_PAPER_TRADE = "true"`).
+- **Zero fabricated projections:** scans report rule matches, Time Machine reports empirical 60-day Monte Carlo and historical odds, and `$trader-risk` blocks any order violating loss, sizing, reward:risk, or market-window rules.
 
-Paste this into Claude:
+### The 11 Codex Skills (`.agents/skills/`)
 
-```
-https://github.com/Jakeschincariol/day-trader-skill
-
-install skill
-```
-
-Or as a plugin, in Claude Code:
-
-```
-/plugin marketplace add Jakeschincariol/day-trader-skill
-/plugin install day-trader-skill@day-trader-skill
-```
-
-Claude Code namespaces plugin skills, so installed as a plugin they show up as
-`/day-trader-skill:trader-scanner` and so on. Copy the folders instead if you want
-plain `/trader-scanner`:
-
-```bash
-git clone https://github.com/Jakeschincariol/day-trader-skill.git
-cp -r day-trader-skill/trader-* ~/.claude/skills/
-```
-
-Project-local instead of global: copy the same folders into your repo's
-`.claude/skills/`. No Claude Code at all? Paste any single `SKILL.md` at the
-top of a chat and it runs as a mode. You lose the Python tools, but the method
-works.
-
-The tools need Python 3.8 or newer. Nothing to pip install. The SEC tools
-(news filings, the analyst) ask you to identify yourself: put your name and
-email in `trader/config.json` (`"sec_user_agent": "Your Name you@example.com"`)
-or in the `SEC_USER_AGENT` environment variable.
-
-## The eleven
-
-| command | job | what it does |
+| Skill | Role | What It Does |
 | --- | --- | --- |
-| `/trader-scanner` | Chart Scanner | Scans thousands of charts for setups: opening-range breakouts, flags, oversold bounces. |
-| `/trader-news` | News Monitor | Tracks breaking news on every stock you watch and flags what moves it. |
-| `/trader-entry` | Entry Timer | Watches a setup bar by bar and tells you the moment to get in. |
-| `/trader-exit` | Exit Planner | Sets your stop and your target before you enter, so you know when to get out. |
-| `/trader-timemachine` | Time Machine | Replays every possible outcome of a trade before you risk a dollar: 10,000 simulated sessions plus every past time the setup fired. |
-| `/trader-risk` | Risk Manager | Checks every trade against your limits and stops anything over them. |
-| `/trader-budget` | Budget Manager | Sizes every position to your budget and your max loss per trade. |
-| `/trader-broker` | Order Executor | Sends approved orders to your broker, paper trading by default, never without your yes. |
-| `/trader-alerts` | Price Alerts | Rings when a price, a stop or the opening bell hits. |
-| `/trader-analyst` | Earnings Analyst | Reads earnings reports and sums up what changed. |
-| `/trader-pelosi` | Pelosi Tracker | Reads Congress's stock-trade disclosures the minute they are filed. |
+| `$trader-scanner` | Chart Scanner | Builds the ~5,900-stock US equity universe from Nasdaq Trader and scans daily setups (`breakout_20d`, `bull_flag`, `reclaim_ma20`, `oversold`, `oversold_bounce`) and intraday 5-minute opening-range breakouts (ORB). |
+| `$trader-news` | News Monitor | Checks Yahoo Finance RSS headlines, percent move vs. prior close, and SEC EDGAR 8-K filings with deduplication across runs. |
+| `$trader-entry` | Entry Timer | Watches a setup bar by bar (1m or 5m) and triggers only on a completed bar close above the opening range or level. |
+| `$trader-exit` | Exit Planner | Sets stop-loss (`or-mid`, `or-low`, `price:X`, `pct:X`, `atr:K`), R-multiple target (`2R`, `1R`), and `flat_by` time (`15:55` ET) before entry. |
+| `$trader-timemachine` | Time Machine | Replays 10,000 seeded Monte Carlo paths and backtests the exact ORB rule over the stock's prior 60 days of 5m bars (with optional `--slippage-bps` and `--commission`). |
+| `$trader-budget` | Budget Manager | Sizes whole shares to the tightest of 4 limits (max loss/trade, position cap, max order, cash buffer) and writes a bracket order proposal. |
+| `$trader-risk` | Risk Manager | Validates every proposed order (symbol, stop, loss, R:R, daily loss, trades/day, window, PDT guard, cash) and records SHA-256 fingerprinted `PASS`/`BLOCK` verdicts. |
+| `$trader-broker` | Order Executor | Displays `READY` tickets, requires word-for-word `"yes"` confirmation per order, coordinates with broker MCP servers under Codex approval, builds `flatten` exits, and logs fills. |
+| `$trader-alerts` | Price Alerts | Tracks the NYSE 2026-2027 calendar/early closes, fetches delayed quotes, and fires one-shot stop, target, percent-move, and flat-by alerts. |
+| `$trader-analyst` | Earnings Analyst | Pulls SEC EDGAR XBRL quarterly financials (`10-Q`/`10-K`) and Item 2.02 `8-K` press releases, flagging YoY growth, margins, derived Q4s, and one-offs. |
+| `$trader-pelosi` | Congress Tracker | Monitors US House Clerk STOCK Act Periodic Transaction Reports (PTRs), parses PDF rows, and flags disclosure delays and portfolio overlap. |
 
-## How to use it
+---
 
-Everything lands in a `trader/` folder in your project, and each skill reads
-what the last one wrote:
+## 2. Codex CLI Installation
 
-```
-scanner -> news -> entry -> exit -> timemachine -> budget -> risk -> broker   (one trade)
-alerts: stop, target, flat by the close                                       (while it is open)
-news / analyst / pelosi                                                        (on a schedule)
-```
+Install OpenAI Codex CLI globally via npm (requires Node.js 18+):
 
-An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
-
-1. **`/trader-scanner`** at 10:15 AM ET: of the 231 charts in the reel's
-   scan, 42 had closed above their 15-minute opening range. TSLA is one: range 354.47 to 362.18,
-   the 10:10 candle closed at 364.18, 0.55 % over the top.
-2. **`/trader-news`**: the morning's TSLA headlines, in New York time
-   ("Tesla-SpaceX Merger Mania Strikes Wall Street Ahead of Earnings", 8:04,
-   tagged earnings and deal). Tesla reports this week: a day trade is out
-   before the close, so it is not exposed to the report.
-3. **`/trader-entry`** watched TSLA bar by bar. At 10:12 it said waiting (the
-   10:10 bar was still forming). At 10:15 it said triggered: the first
-   5-minute close above the range, 364.18.
-4. **`/trader-exit`** set the plan before the entry: stop at the range's
-   midpoint, 358.32, so 5.86 a share at risk; target one times that risk,
-   370.04; flat by 3:55 PM either way.
-5. **`/trader-timemachine`** replayed the rest of the day 10,000 times, each
-   5-minute candle drawn from TSLA's own candles at that time of day over the
-   previous 59 sessions (seed 19, so anyone can repeat it): target first
-   29.4 %, stop first 25.5 %, still open at the close 45.1 %. It also re-ran
-   the same rule on those 59 real sessions: it fired 33 times, 13 hit the
-   target, 15 the stop, 5 neither. Its verdict: close to a coin flip. That is
-   the point of looking before you risk a dollar.
-6. **`/trader-budget`** with a $5,000 account and a $50 max loss per trade:
-   50 / 5.86 = 8 shares ($2,913.44). If the stop fills at 358.32, the loss is
-   $46.88. It writes one bracket order: buy 8 TSLA, stop-loss 358.32,
-   take-profit 370.04.
-7. **`/trader-risk`** checks it against your limits: the max loss, the daily
-   loss limit, trades per day, reward to risk, the entry window, position
-   size and cash. PASS or BLOCK, with the reason.
-8. **`/trader-broker`** shows you the ticket in plain words. You type yes for
-   that exact order. Claude calls your brokerage connector (Alpaca's MCP
-   server, paper account by default), and Claude's own "Allow once / Deny"
-   card asks you one more time.
-9. **`/trader-alerts`** rings on the stop, the target and at 3:55 PM to
-   flatten whatever is still open.
-
-## The tools
-
-All standard-library Python. The data tools read public endpoints and are
-polite about it.
-
-```bash
-python3 trader-scanner/scan.py universe                                # ~5,900 US stocks, Nasdaq Trader
-python3 trader-scanner/scan.py daily                                   # pre-market setups, whole universe
-python3 trader-scanner/scan.py orb --at 10:15                          # opening-range breakouts so far
-python3 trader-news/news.py --tickers TSLA --hours 12                  # headlines, 8-Ks, today's move
-python3 trader-entry/entry.py check TSLA --setup orb                   # waiting / triggered / expired
-python3 trader-entry/entry.py watch TSLA --every 30                    # bar by bar until it triggers
-python3 trader-exit/exit.py plan --stop or-mid --target 1R --write     # -> trader/plan.json
-python3 trader-timemachine/timemachine.py run --write                  # 10,000 replays + the history
-python3 trader-budget/size.py --write                                  # -> trader/orders.json
-python3 trader-risk/check.py                                           # PASS / BLOCK per order
-python3 trader-broker/ticket.py show                                   # the tickets, READY or not
-python3 trader-alerts/alerts.py add --from-plan                        # stop, target, flat by close
-python3 trader-alerts/alerts.py check                                  # rings what hit, once
-python3 trader-analyst/facts.py TSLA                                   # quarters, growth, EPS
-python3 trader-pelosi/ptr.py index --member pelosi                     # her PTRs this year
+```powershell
+npm install -g @openai/codex
+codex --version
 ```
 
-```bash
-python3 -m unittest discover -s tests -v
+Sign in to your OpenAI / ChatGPT Codex account:
+
+```powershell
+codex login
 ```
 
-The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
-for the 60 days to October 19 2026, the 10:15 AM opening-range scan, Yahoo's
-TSLA headlines that morning, the House Clerk's 2026 index, real PTR text and
-real XBRL facts. They reproduce every number in the example above.
+---
 
-## Fine print
+## 3. Prerequisites
 
-**Not financial advice.** This is software that reads public data and does
-arithmetic. It does not know your situation and it cannot see the future.
-Most people who day trade lose money. You can lose money. Decide for
-yourself, and talk to a licensed professional if you need advice.
+- **OS:** Windows 10/11 (PowerShell 5.1 or PowerShell 7+), macOS, or Linux
+- **Python:** Python 3.8 or newer (tested on Python 3.14.3; **no third-party `pip` packages required**)
+- **OpenAI Codex CLI:** `codex` installed and authenticated (`codex-cli 0.172.0` verified)
+- **Git:** For cloning and version control
+- **Optional Tools:**
+  - `uv` / `uvx`: Required only if enabling the local Alpaca MCP broker server (`mcp/README.md`)
+  - `pdftotext` (Poppler): Optional for automated text parsing of House Clerk PTR PDFs in `$trader-pelosi`
 
-**No trade goes through until you say yes.** Only `/trader-broker` can lead to
-an order, and only after `/trader-risk` passes that exact order and you type
-yes for it in the chat. Set your brokerage tool to "Needs approval" in Claude
-(Customize, Connectors, tool permissions), never "Always allow", so Claude's
-own "Allow once / Deny" card is a second check. No options, margin, short
-selling or leverage unless you turn them on.
+---
 
-**Paper first.** `"paper": true` is the default in `config.example.json`, and
-Alpaca's MCP server defaults to its paper account. Keys live in environment
-variables, never in the chat.
+## 4. Windows Setup (PowerShell)
 
-**The Time Machine is a simulation, not a prediction.** It is built from the
-stock's own last 60 days of 5-minute bars. The future can do things those 60
-days never did: an earnings report, a halt, a headline. Treat its odds as a
-reality check, never as a promise.
+Clone the repository and enter the workspace:
 
-**A stop is a plan, not a guarantee.** In a fast market or across a gap, a
-stop order can fill well past its price. The max loss shown is the loss at
-the stop price.
-
-**The data is free and unofficial.** Yahoo Finance's chart endpoint is not an
-official API: it can lag, change or rate-limit you. The scanner and the entry
-timer read 1-minute or 5-minute bars, not every tick. Check anything that
-matters against your broker before you act on it.
-
-**Day-trading rules.** FINRA removed the $25,000 pattern-day-trader minimum
-on June 4, 2026 (Regulatory Notice 26-10), and brokers may phase the change
-in until October 20, 2027, so yours may still apply the old rule. If it does,
-set `"pdt_guard": true` and `/trader-risk` counts your day trades.
-
-**Congress's trades are public, not inside information.** Members must disclose
-trades over $1,000 within 45 days (the STOCK Act). The Pelosi skill reads those
-public filings the minute they post.
-
-**Taxes.** Day-trading gains are short-term gains, and frequent trading makes
-wash sales likely. Nothing here is tax advice.
-
-## Files
-
-```
-trader-scanner/     SKILL.md, scan.py
-trader-news/        SKILL.md, news.py
-trader-entry/       SKILL.md, entry.py
-trader-exit/        SKILL.md, exit.py
-trader-timemachine/ SKILL.md, timemachine.py
-trader-risk/        SKILL.md, check.py
-trader-budget/      SKILL.md, size.py, config.example.json, targets.example.json
-trader-broker/      SKILL.md, ticket.py, claude_desktop_config.example.json
-trader-alerts/      SKILL.md, alerts.py, alerts.example.json
-trader-analyst/     SKILL.md, facts.py, metrics.example.json
-trader-pelosi/      SKILL.md, ptr.py
-tests/              unittest suite + offline fixtures
+```powershell
+git clone https://github.com/somraj-dev/somraj-day-trader.git
+cd somraj-day-trader
 ```
 
-MIT. Made by [Jake Schincariol](https://opusjake.ai).
+Set your SEC EDGAR User-Agent environment variable (required by SEC for `$trader-news` 8-Ks and `$trader-analyst`):
+
+```powershell
+# Current PowerShell session
+$env:SEC_USER_AGENT = "Somraj Dev you@example.com"
+
+# Persist across sessions for your Windows user
+[Environment]::SetEnvironmentVariable("SEC_USER_AGENT", "Somraj Dev you@example.com", "User")
+```
+
+Optional Poppler installation on Windows (for `ptr.py fetch` PDF parsing):
+
+```powershell
+winget install oschwartz10612.Poppler
+```
+
+---
+
+## 5. Python Setup
+
+Verify Python is available as `python`:
+
+```powershell
+python --version
+```
+
+All 11 trading engines use only the Python standard library — there is nothing to `pip install`. To run the full offline verification suite:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+---
+
+## 6. How to Install and Discover Skills
+
+Codex CLI discovers skills automatically from `.agents/skills/` inside the repository root.
+
+1. Launch Codex CLI from inside the cloned project directory:
+   ```powershell
+   cd somraj-day-trader
+   codex
+   ```
+2. Trust the project directory when prompted so Codex loads `.codex/config.toml` (`approval_policy = "on-request"`, `sandbox_mode = "workspace-write"`) and `AGENTS.md`.
+3. **(Optional) Global User Installation:** To make the skills available across other directories, copy `.agents/skills/*` into `%USERPROFILE%\.codex\skills\` (note: Python script commands assume the working directory contains `trader-*/`, or invoke scripts by absolute path).
+
+---
+
+## 7. How to Invoke Individual Skills
+
+Inside an interactive `codex` session, invoke any skill explicitly with `$<skill-name>` or describe what you want in natural language:
+
+```text
+$trader-scanner run a pre-market daily scan on TSLA,NVDA,AMD
+$trader-news check news and 8-Ks for TSLA
+$trader-entry check TSLA for an opening-range breakout
+$trader-exit plan my stop and 1R target from trader/entry.json
+$trader-timemachine run 10000 replays with 2 bps slippage
+$trader-budget size this trade for my $5,000 account
+$trader-risk check trader/orders.json
+$trader-broker show READY tickets
+$trader-alerts add alerts from trader/plan.json
+$trader-analyst analyze TSLA latest SEC quarterly financials
+$trader-pelosi check new House PTR filings for pelosi
+```
+
+### Direct Python CLI Reference (Windows PowerShell)
+
+```powershell
+python trader-scanner/scan.py universe
+python trader-scanner/scan.py daily --symbols TSLA,NVDA,AMD
+python trader-scanner/scan.py orb --at 10:15
+python trader-news/news.py --tickers TSLA --hours 12
+python trader-entry/entry.py check TSLA --setup orb --write
+python trader-exit/exit.py plan --stop or-mid --target 1R --write
+python trader-timemachine/timemachine.py run --write --slippage-bps 2 --commission 0.005
+python trader-budget/size.py --write
+python trader-risk/check.py
+python trader-broker/ticket.py show
+python trader-alerts/alerts.py add --from-plan
+python trader-alerts/alerts.py check
+python trader-analyst/facts.py TSLA
+python trader-pelosi/ptr.py index --member pelosi
+```
+
+---
+
+## 8. MCP Configuration
+
+Project defaults live in [`.codex/config.toml`](.codex/config.toml) with:
+- `approval_policy = "on-request"`
+- `sandbox_mode = "workspace-write"`
+- `[sandbox_workspace_write]` `network_access = true`
+
+No broker MCP server or credentials are enabled by default. Copy templates from [`mcp/codex_mcp_example.toml`](mcp/codex_mcp_example.toml) into `%USERPROFILE%\.codex\config.toml` and follow [`mcp/README.md`](mcp/README.md) when connecting Alpaca or Interactive Brokers.
+
+---
+
+## 9. TradingView Integration Prerequisites
+
+The upstream repository **does not include a TradingView MCP server**. Somraj Day Trader works completely out of the box using free public Nasdaq Trader, Yahoo Finance, SEC EDGAR, and House Clerk data.
+
+If you want to connect a third-party TradingView MCP or charting data provider later, see [`mcp/README.md`](mcp/README.md) for the exact data-format, read-only tool-boundary, and environment-variable credential requirements.
+
+---
+
+## 10. Paper Trading (Default)
+
+Paper trading is enforced by default across the entire system:
+- Copy `trader-budget/config.example.json` to `trader/config.json` (gitignored). Verify `"paper": true`.
+- In Alpaca MCP configuration (`mcp/codex_mcp_example.toml`), `ALPACA_PAPER_TRADE = "true"` is set explicitly, and paper API keys (`$env:ALPACA_API_KEY`, `$env:ALPACA_SECRET_KEY`) are separate from live keys.
+- `ticket.py show` clearly labels every order as `PAPER account` vs. `LIVE ACCOUNT, REAL MONEY`.
+- Never switch `"paper"` or `ALPACA_PAPER_TRADE` to live unless you have thoroughly tested on paper and explicitly edited your own local config.
+
+---
+
+## 11. Broker Integration
+
+Only `$trader-broker` (`trader-broker/ticket.py`) prepares orders for a broker, and `ticket.py` itself never connects to any brokerage network endpoint. Submitting an order through an external broker MCP server requires **three independent gates**:
+1. **`$trader-risk` PASS today:** `trader/state/risk.json` holds a valid `PASS` matching the exact SHA-256 fingerprint of the order.
+2. **Explicit per-order user `"yes"`:** `ticket.py approve --index N --reply "yes"` rejects `"ok"`, `"sure"`, `"yes to all"`, questions, or mismatched tickers/quantities.
+3. **Interactive Codex CLI tool approval:** `approval_policy = "on-request"` + `approval_mode = "prompt"` on `place_stock_order` / `close_position` / `cancel_order_by_id`.
+
+Supported broker workflows documented in [`mcp/README.md`](mcp/README.md):
+- **Alpaca MCP (`alpacahq/alpaca-mcp-server`)** via `uvx` (paper default)
+- **Interactive Brokers (IBKR)** remote MCP (`https://api.ibkr.com/v1/api/mcp`) with final approval inside IBKR
+
+---
+
+## 12. Risk Management
+
+Before presenting or preparing any trade, `$trader-exit`, `$trader-budget`, and `$trader-risk` enforce:
+- **Mandatory protective stop-loss** (`"require_stop": true`, minimum 0.05% spread buffer, rounded away from entry)
+- **Per-trade max loss cap** (`"max_loss_per_trade_usd": 50`) using the higher of the plan entry or a fresh (< 15 min) quote
+- **Daily loss limit** (`"max_daily_loss_usd": 150`) and **daily trade/order caps** (`"max_trades_per_day": 3`, `"max_orders_per_day": 10`)
+- **Minimum reward:risk ratio** (`"min_reward_risk": 1.0`)
+- **Position cap & cash buffer** (`"max_position_pct": 75`, `"cash_buffer_pct": 10`)
+- **Strict long-only equity defaults** (`"allow_options": false`, `"allow_margin": false`, `"allow_short": false`)
+- **Trading window & NYSE 2026-2027 holiday/early-close calendar** (`09:45`-`15:30` ET entries, `15:55` ET `flat_by`)
+- **Optional PDT guard** (`"pdt_guard": false` by default; enable if your broker enforces the 3-day-trades-in-5-business-days rule)
+
+---
+
+## 13. Troubleshooting
+
+- **`python3` not found on Windows:** Use `python` instead of `python3` in Windows PowerShell (`python --version`).
+- **`SEC filings skipped` or User-Agent error:** Set `$env:SEC_USER_AGENT = "Your Name you@example.com"` or `"sec_user_agent"` in `trader/config.json`.
+- **Yahoo HTTP 429 / partial scan results:** Yahoo endpoints are unofficial and rate-limited. Scripts automatically pause and fall back from `query2` to `query1`. Re-run with `--symbols` or `--watchlist` for faster targeted scans.
+- **`NOT READY` in `ticket.py show`:** Run `python trader-risk/check.py` after any edit to `trader/orders.json`, or check why `$trader-risk` blocked the order.
+- **`pdftotext is not installed` in `ptr.py fetch`:** Install Poppler (`winget install oschwartz10612.Poppler`) or open the saved PDF under `trader/state/ptr-pdfs/` directly.
+- **Codex ignores `.codex/config.toml`:** Ensure you opened `codex` inside the `somraj-day-trader` folder and marked the project as trusted.
+
+---
+
+## Disclaimer & License
+
+**Not financial advice.** This software reads public market/regulatory data and performs arithmetic. Most day traders lose money. Past 60-day replays and Monte Carlo odds are simulations, not predictions or guarantees. A stop order is a plan, not a guaranteed fill price.
+
+**MIT License** — Original copyright (c) 2026 Jake Schincariol ([`LICENSE`](LICENSE)). Migrated and adapted for OpenAI Codex CLI by `somraj-dev`.

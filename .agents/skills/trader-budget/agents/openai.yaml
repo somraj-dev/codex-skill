@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Budget"
+  short_description: "Size shares to max loss, budget caps, and cash buffer."
+  default_prompt: "Use $trader-budget to size the trade plan into a bracket order proposal."
+policy:
+  allow_implicit_invocation: true

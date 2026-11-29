@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Entry"
+  short_description: "Confirm intraday bar-by-bar entry triggers on 1m or 5m bars."
+  default_prompt: "Use $trader-entry to check or watch an opening-range or level entry trigger."
+policy:
+  allow_implicit_invocation: true

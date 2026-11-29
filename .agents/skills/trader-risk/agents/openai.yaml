@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Risk"
+  short_description: "Validate proposed orders against loss, sizing, and window limits."
+  default_prompt: "Use $trader-risk to validate trader/orders.json before showing broker tickets."
+policy:
+  allow_implicit_invocation: true

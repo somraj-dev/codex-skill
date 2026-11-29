@@ -93,14 +93,16 @@ class TicketShape(unittest.TestCase):
         self.assertEqual(ticket.max_loss(no_plan), (None, 358.32))
 
 
-class DesktopConfig(unittest.TestCase):
-    def test_example_is_paper_with_placeholder_keys(self):
-        with open(os.path.join(ROOT, "trader-broker", "claude_desktop_config.example.json")) as fh:
-            server = json.load(fh)["mcpServers"]["alpaca"]
+class CodexMcpConfig(unittest.TestCase):
+    def test_example_is_paper_with_env_var_keys(self):
+        import tomllib
+        with open(os.path.join(ROOT, "mcp", "codex_mcp_example.toml"), "rb") as fh:
+            doc = tomllib.load(fh)
+        server = doc["mcp_servers"]["alpaca"]
         self.assertEqual((server["command"], server["args"]), ("uvx", ["alpaca-mcp-server"]))
         self.assertEqual(server["env"]["ALPACA_PAPER_TRADE"], "true")
-        for k in ("ALPACA_API_KEY", "ALPACA_SECRET_KEY"):
-            self.assertIn("NEVER_IN_CHAT", server["env"][k])
+        self.assertEqual(server["env_vars"], ["ALPACA_API_KEY", "ALPACA_SECRET_KEY"])
+        self.assertEqual(server["tools"]["place_stock_order"]["approval_mode"], "prompt")
 
 
 class Flow(unittest.TestCase):
@@ -152,7 +154,7 @@ class Flow(unittest.TestCase):
         self.assertIn('"stop_loss_stop_price": "358.32"', text)
         self.assertNotIn('"plan"', text)
         self.assertNotIn('"why"', text)
-        self.assertIn("Allow once", text)
+        self.assertIn("Codex CLI tool approval", text)
 
         code, text, _ = run(self.args("approve", "--index", "1", "--reply", "sure"))
         self.assertEqual(code, 1)

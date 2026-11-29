@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Pelosi"
+  short_description: "Track and parse public House Clerk STOCK Act PTR filings."
+  default_prompt: "Use $trader-pelosi to check new congressional stock trade disclosures."
+policy:
+  allow_implicit_invocation: true

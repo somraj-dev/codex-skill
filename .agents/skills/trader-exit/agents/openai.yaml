@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Exit"
+  short_description: "Plan stop-loss, R-multiple target, and flat-by time before entry."
+  default_prompt: "Use $trader-exit to compute stop-loss and target levels from the triggered entry."
+policy:
+  allow_implicit_invocation: true

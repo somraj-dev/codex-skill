@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Broker"
+  short_description: "Prepare, approve, and log paper/live order tickets safely."
+  default_prompt: "Use $trader-broker to review READY tickets and enforce explicit confirmation."
+policy:
+  allow_implicit_invocation: true

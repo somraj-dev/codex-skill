@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader News"
+  short_description: "Track breaking headlines and SEC 8-K filings for watchlist stocks."
+  default_prompt: "Use $trader-news to check breaking news and SEC 8-K filings on my watchlist."
+policy:
+  allow_implicit_invocation: true

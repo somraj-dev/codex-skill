@@ -79,7 +79,7 @@ import time
 import urllib.error
 import urllib.request
 
-UA = "Mozilla/5.0 (compatible; day-trader-skill/2.0; +https://github.com/Jakeschincariol/day-trader-skill)"
+UA = "Mozilla/5.0 (compatible; somraj-day-trader/2.0; +https://github.com/somraj-dev/somraj-day-trader)"
 YAHOO_HOSTS = ("https://query2.finance.yahoo.com", "https://query1.finance.yahoo.com")
 NASDAQ_FILES = ("nasdaqlisted.txt", "otherlisted.txt")
 NASDAQ_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/"
@@ -900,7 +900,7 @@ def cmd_daily(a):
            "source": "yahoo", "filters": {"min_price": a.min_price, "min_volume": a.min_volume},
            "note": NOTE, "hits": hits}
     if a.offline:
-        doc["offline"] = os.path.basename(a.offline.rstrip("/"))
+        doc["offline"] = os.path.basename(a.offline.rstrip("/\\"))
     if not a.no_write:
         write_json(a.out, doc)
     if a.json:
@@ -930,7 +930,7 @@ def cmd_daily(a):
         print("  ... and %d more in the watchlist (--show N for more)." % (len(hits) - a.show))
     if not a.no_write:
         print("Wrote %s (mode daily, %d hit%s)." % (a.out, len(hits), "" if len(hits) == 1 else "s"))
-    print(NOTE + " Next: pick one chart, then /trader-news TICKER.")
+    print(NOTE + " Next: pick one chart, then $trader-news TICKER.")
     return 0 if hits else 1
 
 
@@ -989,7 +989,7 @@ def cmd_orb(a):
            "interval": "%dm" % BAR_MIN,
            "filters": {"min_price": a.min_price, "min_volume": a.min_volume}, "note": NOTE, "hits": hits}
     if a.offline:
-        doc["offline"] = os.path.basename(a.offline.rstrip("/"))
+        doc["offline"] = os.path.basename(a.offline.rstrip("/\\"))
     if not a.no_write:
         write_json(a.out, doc)
     if a.json:
@@ -1019,7 +1019,7 @@ def cmd_orb(a):
         print("No chart closed above its opening-range high by %s." % clock_label(cutoff))
     if not a.no_write:
         print("Wrote %s (mode orb, %d hit%s)." % (a.out, len(hits), "" if len(hits) == 1 else "s"))
-    print(NOTE + " Next: pick one chart, then /trader-news TICKER and /trader-entry TICKER.")
+    print(NOTE + " Next: pick one chart, then $trader-news TICKER and $trader-entry TICKER.")
     return 0 if hits else 1
 
 

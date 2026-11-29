@@ -469,8 +469,8 @@ class Network(unittest.TestCase):
         self.assertEqual(tm.chart_url("tsla"),
                          "https://query2.finance.yahoo.com/v8/finance/chart/TSLA?range=60d&interval=5m")
         self.assertIn("/chart/BRK-B?", tm.chart_url("brk.b", "query1"))
-        self.assertEqual(tm.UA, "Mozilla/5.0 (compatible; day-trader-skill/2.0; "
-                                "+https://github.com/Jakeschincariol/day-trader-skill)")
+        self.assertEqual(tm.UA, "Mozilla/5.0 (compatible; somraj-day-trader/2.0; "
+                                "+https://github.com/somraj-dev/somraj-day-trader)")
 
     def test_429_waits_retries_then_falls_back_to_query1(self):
         self.answer([429, 429, 200])
@@ -532,7 +532,7 @@ class Cli(unittest.TestCase):
         self.assertIn("target first   29.4 %", text)
         self.assertIn("Close to a coin flip: target first 29.4 % vs stop first 25.5 %.", text)
         self.assertIn("Wrote %s." % self.out, text)
-        self.assertIn("/trader-budget", text)
+        self.assertIn("$trader-budget", text)
         with open(self.out) as fh:
             doc = json.load(fh)
         self.assertEqual(sorted(k for k in ("plan", "mc", "history") if k in doc), ["history", "mc", "plan"])
@@ -608,6 +608,29 @@ class Cli(unittest.TestCase):
                                       "45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those."])
         code, again, _ = run(["chart", "--plan", self.plan, "--offline", TSLA, "--now", NOW])
         self.assertEqual(again, text)
+
+    def test_transaction_costs_and_slippage(self):
+        code_base, out_base, err_base = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--json"])
+        self.assertEqual(code_base, 0, err_base)
+        base_doc = json.loads(out_base)
+
+        code_cost, out_cost, err_cost = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW,
+                                             "--slippage-bps", "5", "--commission", "0.01", "--json"])
+        self.assertEqual(code_cost, 0, err_cost)
+        cost_doc = json.loads(out_cost)
+        self.assertEqual(cost_doc["mc"]["slippage_bps"], 5.0)
+        self.assertEqual(cost_doc["mc"]["commission"], 0.01)
+        self.assertLess(cost_doc["mc"]["avg_R"], base_doc["mc"]["avg_R"])
+        self.assertLess(cost_doc["history"]["avg_R"], base_doc["history"]["avg_R"])
+
+        code_txt, txt, _ = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW,
+                                "--slippage-bps", "2", "--commission", "0.005"])
+        self.assertEqual(code_txt, 0)
+        self.assertIn("Transaction costs modeled", txt)
+
+        code_bad, _, err_bad = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--slippage-bps", "-1"])
+        self.assertEqual(code_bad, 1)
+        self.assertIn("--slippage-bps", err_bad)
 
 
 if __name__ == "__main__":
