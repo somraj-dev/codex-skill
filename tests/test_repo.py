@@ -83,8 +83,9 @@ class Repo(unittest.TestCase):
 
     def test_root_structure_is_codex_native(self):
         root = sorted(d for d in os.listdir(ROOT) if d != ".git")
-        expected = sorted([".agents", ".codex", ".gitignore", "AGENTS.md", "LICENSE",
-                           "README.md", "docs", "mcp", "tests"] + SKILLS)
+        expected = sorted([".agents", ".codex", ".gitignore", "AGENTS.md", "CHANGELOG.md",
+                           "LICENSE", "README.md", "config", "docs", "mcp", "requirements.txt",
+                           "scripts", "tests"] + SKILLS)
         self.assertEqual(root, expected)
         self.assertFalse(os.path.exists(os.path.join(ROOT, ".claude-plugin")))
         self.assertFalse(os.path.exists(os.path.join(ROOT, "trader-broker", "claude_desktop_config.example.json")))
@@ -113,8 +114,8 @@ class Repo(unittest.TestCase):
     def test_readme_branding_and_attribution(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
             readme = fh.read()
-        self.assertIn("# Somraj Day Trader", readme)
-        self.assertIn("https://github.com/somraj-dev/somraj-day-trader", readme)
+        self.assertIn("# Somraj Codex Trading Skills", readme)
+        self.assertIn("https://github.com/somraj-dev/codex-skill", readme)
         self.assertIn("Jakeschincariol/day-trader-skill", readme)
         self.assertIn("Jake Schincariol", readme)
         for s in SKILLS:

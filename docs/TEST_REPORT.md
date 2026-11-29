@@ -1,4 +1,4 @@
-# Test Report — Somraj Day Trader (Codex CLI Edition)
+# Test Report — Somraj Codex Trading Skills
 
 **Date:** 2026-11-29
 **Environment:** Windows (PowerShell), Python 3.14.3, OpenAI Codex CLI (`codex-cli 0.172.0`)

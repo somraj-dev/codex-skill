@@ -61,7 +61,7 @@ import time
 import urllib.error
 import urllib.request
 
-UA = "Mozilla/5.0 (compatible; somraj-day-trader/2.0; +https://github.com/somraj-dev/somraj-day-trader)"
+UA = "Mozilla/5.0 (compatible; codex-skill/2.0; +https://github.com/somraj-dev/codex-skill)"
 PAUSE = 0.5      # seconds between requests to the free endpoint
 BACKOFF = 5.0    # seconds before the one retry after an HTTP 429
 GRACE = 2        # seconds after a bar closes before watch asks for it

@@ -50,7 +50,7 @@ import urllib.error
 import urllib.request
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
 
-UA = "Mozilla/5.0 (compatible; somraj-day-trader/2.0; +https://github.com/somraj-dev/somraj-day-trader)"
+UA = "Mozilla/5.0 (compatible; codex-skill/2.0; +https://github.com/somraj-dev/codex-skill)"
 BACKOFF = 5.0
 HOSTS = ("query2", "query1")
 INTERVALS = {"1m": 60, "5m": 300}

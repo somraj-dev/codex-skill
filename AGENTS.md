@@ -1,8 +1,8 @@
-# AGENTS.md — Somraj Day Trader (Codex CLI Edition)
+# AGENTS.md — Somraj Codex Trading Skills
 
 Repository instructions for OpenAI Codex CLI (`codex`).
 Upstream origin: `https://github.com/Jakeschincariol/day-trader-skill` (MIT License, Copyright (c) 2026 Jake Schincariol).
-Project home: `https://github.com/somraj-dev/somraj-day-trader`.
+Project home: `https://github.com/somraj-dev/codex-skill`.
 
 ---
 

@@ -1,4 +1,4 @@
-# MCP Integrations Guide — Somraj Day Trader (Codex CLI)
+# MCP Integrations Guide — Somraj Codex Trading Skills
 
 This document audits the upstream MCP integrations and documents how to configure
 external MCP servers in **OpenAI Codex CLI** (`~/.codex/config.toml` or `.codex/config.toml`).
@@ -84,7 +84,7 @@ The upstream `Jakeschincariol/day-trader-skill` repository **does not include a 
    - Any external chart/market-data MCP should remain **read-only** (`enabled_tools` restricted to quote/chart/watchlist queries) and must never bypass `$trader-risk` or `$trader-broker` order gates.
 
 ### Alternative Free/Public Data Already Working Out of the Box
-Without any TradingView MCP, Somraj Day Trader already runs end-to-end using:
+Without any TradingView MCP, Somraj Codex Trading Skills already runs end-to-end using:
 - **Nasdaq Trader** (`universe` symbol directory)
 - **Yahoo Finance** (`daily`, `orb`, `1m`/`5m` entry bars, 60-day Time Machine replays, headlines RSS)
 - **SEC EDGAR** (10-Q/10-K XBRL financials, Item 2.02 & 8-K filings)

@@ -1,7 +1,7 @@
 # Migration Audit: Claude Code Skills -> OpenAI Codex CLI
 
 **Upstream Repository:** `https://github.com/Jakeschincariol/day-trader-skill` (commit `3d0f4ef`, MIT License, Copyright (c) 2026 Jake Schincariol)
-**Target Project:** **Somraj Day Trader — Codex CLI Edition** (`https://github.com/somraj-dev/somraj-day-trader`)
+**Target Project:** **Somraj Codex Trading Skills** (`https://github.com/somraj-dev/codex-skill`)
 **Audit Date:** 2026-11-29
 
 ---
@@ -89,5 +89,5 @@ The upstream repository contains **11 skill directories**, a Claude plugin manif
 2. Preserve all 11 Python scripts in `trader-*/` with minimal, targeted Codex & safety updates (`ticket.py`, `ptr.py`, user-agent branding, optional `--slippage-bps` / `--commission` in `timemachine.py`).
 3. Remove obsolete Claude-only manifests/configs (`.claude-plugin/`, `trader-broker/claude_desktop_config.example.json`, root `trader-*/SKILL.md`) once `.agents/skills/` and `mcp/` are in place.
 4. Add root `AGENTS.md`, `.codex/config.toml` (validated with `codex --strict-config`), `mcp/README.md`, `mcp/codex_mcp_example.toml`, and `.gitignore`.
-5. Update `README.md` to **Somraj Day Trader — Codex CLI Edition** (`https://github.com/somraj-dev/somraj-day-trader`), preserving MIT `LICENSE` and Jake Schincariol's original authorship credit.
+5. Update `README.md` to **Somraj Codex Trading Skills** (`https://github.com/somraj-dev/codex-skill`), preserving MIT `LICENSE` and Jake Schincariol's original authorship credit.
 6. Update and expand `tests/` to cover all migration and safety requirements, run the full suite, and publish `docs/TEST_REPORT.md`.

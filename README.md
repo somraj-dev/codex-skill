@@ -1,16 +1,16 @@
-# Somraj Day Trader — Codex CLI Edition
+# Somraj Codex Trading Skills
 
 **11 OpenAI Codex CLI skills for quantitative day trading:** scan thousands of US equities, monitor breaking news and SEC 8-K filings, time entries bar by bar, plan stops and targets before entering, replay 10,000 simulated sessions before risking a dollar, size positions to strict loss limits, enforce pre-trade risk gates, and prepare paper-first broker tickets.
 
-> **Upstream Attribution:** Migrated to OpenAI Codex CLI from [Jakeschincariol/day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill) (MIT License, Copyright (c) 2026 Jake Schincariol). See [`docs/MIGRATION_AUDIT.md`](docs/MIGRATION_AUDIT.md) for the complete technical audit and migration record.
+> **Upstream Attribution:** Migrated to OpenAI Codex CLI from [Jakeschincariol/day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill) (MIT License, Copyright (c) 2026 Jake Schincariol). See [`docs/MIGRATION_AUDIT.md`](docs/MIGRATION_AUDIT.md) and [`docs/FINAL_MIGRATION_REPORT.md`](docs/FINAL_MIGRATION_REPORT.md) for the complete technical audit and migration record.
 >
-> **Repository Home:** [https://github.com/somraj-dev/somraj-day-trader](https://github.com/somraj-dev/somraj-day-trader)
+> **Repository Home:** [https://github.com/somraj-dev/codex-skill](https://github.com/somraj-dev/codex-skill)
 
 ---
 
-## 1. What Somraj Day Trader Is
+## 1. What Somraj Codex Trading Skills Is
 
-Somraj Day Trader is a **zero-pip-dependency, Python 3.8+ standard-library trading research and execution-safeguard toolkit** built natively for **OpenAI Codex CLI**. Every analytical engine runs locally against free public endpoints (Nasdaq Trader, Yahoo Finance, SEC EDGAR, US House Clerk) and passes structured JSON state inside a gitignored `trader/` workspace folder:
+Somraj Codex Trading Skills is a **zero-pip-dependency, Python 3.8+ standard-library trading research and execution-safeguard toolkit** built natively for **OpenAI Codex CLI**. Every analytical engine runs locally against free public endpoints (Nasdaq Trader, Yahoo Finance, SEC EDGAR, US House Clerk) and passes structured JSON state inside a gitignored `trader/` workspace folder:
 
 - **No trade goes through until you explicitly approve it.**
 - **Paper trading is the default** (`"paper": true`, `ALPACA_PAPER_TRADE = "true"`).
@@ -68,8 +68,8 @@ codex login
 Clone the repository and enter the workspace:
 
 ```powershell
-git clone https://github.com/somraj-dev/somraj-day-trader.git
-cd somraj-day-trader
+git clone https://github.com/somraj-dev/codex-skill.git
+cd codex-skill
 ```
 
 Set your SEC EDGAR User-Agent environment variable (required by SEC for `$trader-news` 8-Ks and `$trader-analyst`):
@@ -112,7 +112,7 @@ Codex CLI discovers skills automatically from `.agents/skills/` inside the repos
 
 1. Launch Codex CLI from inside the cloned project directory:
    ```powershell
-   cd somraj-day-trader
+   cd codex-skill
    codex
    ```
 2. Trust the project directory when prompted so Codex loads `.codex/config.toml` (`approval_policy = "on-request"`, `sandbox_mode = "workspace-write"`) and `AGENTS.md`.
@@ -172,7 +172,7 @@ No broker MCP server or credentials are enabled by default. Copy templates from 
 
 ## 9. TradingView Integration Prerequisites
 
-The upstream repository **does not include a TradingView MCP server**. Somraj Day Trader works completely out of the box using free public Nasdaq Trader, Yahoo Finance, SEC EDGAR, and House Clerk data.
+The upstream repository **does not include a TradingView MCP server**. Somraj Codex Trading Skills works completely out of the box using free public Nasdaq Trader, Yahoo Finance, SEC EDGAR, and House Clerk data.
 
 If you want to connect a third-party TradingView MCP or charting data provider later, see [`mcp/README.md`](mcp/README.md) for the exact data-format, read-only tool-boundary, and environment-variable credential requirements.
 
@@ -222,7 +222,7 @@ Before presenting or preparing any trade, `$trader-exit`, `$trader-budget`, and 
 - **Yahoo HTTP 429 / partial scan results:** Yahoo endpoints are unofficial and rate-limited. Scripts automatically pause and fall back from `query2` to `query1`. Re-run with `--symbols` or `--watchlist` for faster targeted scans.
 - **`NOT READY` in `ticket.py show`:** Run `python trader-risk/check.py` after any edit to `trader/orders.json`, or check why `$trader-risk` blocked the order.
 - **`pdftotext is not installed` in `ptr.py fetch`:** Install Poppler (`winget install oschwartz10612.Poppler`) or open the saved PDF under `trader/state/ptr-pdfs/` directly.
-- **Codex ignores `.codex/config.toml`:** Ensure you opened `codex` inside the `somraj-day-trader` folder and marked the project as trusted.
+- **Codex ignores `.codex/config.toml`:** Ensure you opened `codex` inside the `codex-skill` folder and marked the project as trusted.
 
 ---
 
