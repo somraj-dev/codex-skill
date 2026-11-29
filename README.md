@@ -31,6 +31,7 @@ Somraj Codex Trading Skills is a **zero-pip-dependency, Python 3.8+ standard-lib
 | `$trader-alerts` | Price Alerts | Tracks the NYSE 2026-2027 calendar/early closes, fetches delayed quotes, and fires one-shot stop, target, percent-move, and flat-by alerts. |
 | `$trader-analyst` | Earnings Analyst | Pulls SEC EDGAR XBRL quarterly financials (`10-Q`/`10-K`) and Item 2.02 `8-K` press releases, flagging YoY growth, margins, derived Q4s, and one-offs. |
 | `$trader-pelosi` | Congress Tracker | Monitors US House Clerk STOCK Act Periodic Transaction Reports (PTRs), parses PDF rows, and flags disclosure delays and portfolio overlap. |
+| `$trader-nse-scanner` | NSE India Scanner | Scans Indian NSE-listed equities (`*.NS`) for 5-minute Opening Range Breakout paper setups with 2026 NSE holiday and IST session validation. |
 
 ---
 

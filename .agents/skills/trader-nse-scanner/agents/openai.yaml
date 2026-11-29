@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader NSE Scanner"
+  short_description: "Scan NSE India stocks for 5-minute ORB paper setups."
+  default_prompt: "Use $trader-nse-scanner to scan NSE India stocks for opening-range breakouts."
+policy:
+  allow_implicit_invocation: true

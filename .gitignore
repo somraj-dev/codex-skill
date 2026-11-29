@@ -1,7 +1,15 @@
 # Runtime trading workspace & secrets (never commit live/paper state or credentials)
 trader/
+nse_signal_history.json
+data/
+*.sqlite
+*.sqlite3
+*.db
+history_sync_report.json
+config.mt5.local.json
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 

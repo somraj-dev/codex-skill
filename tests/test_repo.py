@@ -7,9 +7,10 @@ import yaml
 
 from _load import ROOT
 
-SKILLS = ["trader-scanner", "trader-news", "trader-entry", "trader-exit", "trader-timemachine",
-          "trader-risk", "trader-budget", "trader-broker", "trader-alerts", "trader-analyst",
-          "trader-pelosi"]
+US_SKILLS = ["trader-scanner", "trader-news", "trader-entry", "trader-exit", "trader-timemachine",
+             "trader-risk", "trader-budget", "trader-broker", "trader-alerts", "trader-analyst",
+             "trader-pelosi"]
+SKILLS = US_SKILLS + ["trader-nse-scanner"]
 SCRIPTS = {
     "trader-scanner": "scan.py",
     "trader-news": "news.py",
@@ -22,6 +23,7 @@ SCRIPTS = {
     "trader-alerts": "alerts.py",
     "trader-analyst": "facts.py",
     "trader-pelosi": "ptr.py",
+    "trader-nse-scanner": "nse_orb.py",
 }
 ORDER_PATH = ["trader-scanner", "trader-entry", "trader-exit", "trader-timemachine", "trader-budget",
               "trader-pelosi", "trader-risk", "trader-broker", "trader-alerts"]
@@ -82,9 +84,9 @@ class Repo(unittest.TestCase):
             self.assertTrue(os.path.isfile(resolved), resolved)
 
     def test_root_structure_is_codex_native(self):
-        root = sorted(d for d in os.listdir(ROOT) if d != ".git")
-        expected = sorted([".agents", ".codex", ".gitignore", "AGENTS.md",
-                           "LICENSE", "README.md", "tests"] + SKILLS)
+        root = sorted(d for d in os.listdir(ROOT) if d not in (".git", "trader", ".DS_Store"))
+        expected = sorted([".agents", ".codex", ".github", ".gitignore", "AGENTS.md",
+                           "LICENSE", "README.md", "alpha_mt5", "tests"] + SKILLS)
         self.assertEqual(root, expected)
         self.assertFalse(os.path.exists(os.path.join(ROOT, ".claude-plugin")))
         self.assertFalse(os.path.exists(os.path.join(ROOT, "trader-broker", "claude_desktop_config.example.json")))
@@ -135,7 +137,7 @@ class Repo(unittest.TestCase):
                 self.assertNotIn(old, text, rel)
 
     def test_every_tool_runs_on_python_3_8(self):
-        for s in SKILLS:
+        for s in US_SKILLS:
             folder = os.path.join(ROOT, s)
             for f in os.listdir(folder):
                 if not f.endswith(".py"):

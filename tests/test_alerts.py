@@ -449,6 +449,36 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no rules", err)
 
+    def test_plan_to_alert_on_early_close_day_does_not_double_shift(self):
+        exitp = load("trader-exit", "exit")
+        plan_path = os.path.join(self.d, "plan.json")
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = exitp.main(["plan", "--symbol", "TSLA", "--entry", "364.18",
+                               "--or-high", "362.18", "--or-low", "354.47",
+                               "--now", "2026-11-27 10:15", "--write", plan_path])
+        self.assertEqual(code, 0, err.getvalue())
+        with open(plan_path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["flat_by"], "12:55")
+
+        code, _, err_txt = run(["add", "--from-plan", "--plan", plan_path, "--rules", self.rules])
+        self.assertEqual(code, 0, err_txt)
+
+        # Must NOT ring 3 hours early at 09:55/09:56 or at 12:54
+        self.assertEqual(run(["check", "--rules", self.rules, "--state", self.state,
+                              "--prices-out", self.prices, "--offline", QDIR,
+                              "--now", "2026-11-27 09:56"])[0], 1)
+        self.assertEqual(run(["check", "--rules", self.rules, "--state", self.state,
+                              "--prices-out", self.prices, "--offline", QDIR,
+                              "--now", "2026-11-27 12:54"])[0], 1)
+
+        # Must ring at 12:55 matching the plan's early-close flat_by
+        code, text, _ = run(["check", "--rules", self.rules, "--state", self.state,
+                             "--prices-out", self.prices, "--offline", QDIR,
+                             "--now", "2026-11-27 12:55"])
+        self.assertEqual(code, 0)
+        self.assertIn("set for 12:55), the market closes at 13:00", text)
+
 
 if __name__ == "__main__":
     unittest.main()

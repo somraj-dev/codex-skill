@@ -46,6 +46,7 @@ Codex CLI discovers project skills automatically from `.agents/skills/*/SKILL.md
 | `$trader-alerts` | `trader-alerts/alerts.py` | NYSE 2026-2027 clock, delayed quotes, one-shot price/time alerts |
 | `$trader-analyst` | `trader-analyst/facts.py` | SEC EDGAR XBRL quarterly financials and Item 2.02 8-K summary |
 | `$trader-pelosi` | `trader-pelosi/ptr.py` | House Clerk STOCK Act PTR disclosure tracker and PDF parser |
+| `$trader-nse-scanner` | `trader-nse-scanner/nse_orb.py` | NSE India 5-minute ORB paper scanner (IST, 2026 NSE holidays) |
 
 ---
 
