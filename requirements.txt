@@ -1,8 +1,0 @@
-# Somraj Codex Trading Skills — Python Dependencies
-#
-# All 11 trading engines (trader-*/<script>.py) use ONLY the Python 3.8+
-# standard library and require ZERO third-party packages at runtime.
-#
-# Optional development/test dependency (used by tests/test_repo.py to parse YAML
-# frontmatter and agents/openai.yaml):
-PyYAML>=6.0

@@ -9,7 +9,7 @@ sandbox_mode = "workspace-write"
 network_access = true
 
 # Optional broker MCP servers (configure credentials via OS environment variables
-# or user-level ~/.codex/config.toml — see mcp/README.md and mcp/codex_mcp_example.toml).
+# or user-level ~/.codex/config.toml — see trader-broker/codex_mcp_example.toml).
 #
 # [mcp_servers.alpaca]
 # command = "uvx"

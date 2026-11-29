@@ -23,9 +23,9 @@ This repository is a Codex CLI-native quantitative day-trading research, plannin
   - `trader/state/{news,alerts,risk,broker,pelosi}.json`, `trader/state/ptr-pdfs/`
 - **Configuration & MCP:**
   - `.codex/config.toml`: Project-scoped Codex sandbox and approval policy.
-  - `mcp/README.md` & `mcp/codex_mcp_example.toml`: MCP integration docs and templates.
-- **Verification (`tests/` & `docs/`):**
-  Offline `unittest` suite using real market/SEC/House Clerk fixtures (`tests/fixtures/`) plus audit and test reports (`docs/MIGRATION_AUDIT.md`, `docs/TEST_REPORT.md`).
+  - `trader-broker/codex_mcp_example.toml`: Codex MCP template for Alpaca & IBKR.
+- **Verification (`tests/`):**
+  Offline `unittest` suite using real market/SEC/House Clerk fixtures (`tests/fixtures/`).
 
 ---
 
@@ -88,7 +88,7 @@ Independent research skills (`$trader-analyst`, `$trader-pelosi`) can run standa
 - **Stooq (`stooq.com`):** Secondary quote CSV parser (historical 404s handled gracefully).
 - **SEC EDGAR (`data.sec.gov`, `www.sec.gov`):** Requires `SEC_USER_AGENT` env var or `sec_user_agent` in `trader/config.json` (`"Your Name you@example.com"`). Keep below 10 req/sec.
 - **House Clerk (`disclosures-clerk.house.gov`):** Public STOCK Act PTR ZIP/PDFs (up to 45-day disclosure delay). Never automate Senate EFD agreement checkboxes (`efdsearch.senate.gov`).
-- **Optional MCP Data/Broker Servers:** See `mcp/README.md`. TradingView MCP is NOT bundled upstream and must not be fabricated.
+- **Optional MCP Data/Broker Servers:** See `trader-broker/codex_mcp_example.toml`. TradingView MCP is NOT bundled upstream and must not be fabricated.
 
 ---
 

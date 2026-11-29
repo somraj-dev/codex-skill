@@ -83,9 +83,8 @@ class Repo(unittest.TestCase):
 
     def test_root_structure_is_codex_native(self):
         root = sorted(d for d in os.listdir(ROOT) if d != ".git")
-        expected = sorted([".agents", ".codex", ".gitignore", "AGENTS.md", "CHANGELOG.md",
-                           "LICENSE", "README.md", "config", "docs", "mcp", "requirements.txt",
-                           "scripts", "tests"] + SKILLS)
+        expected = sorted([".agents", ".codex", ".gitignore", "AGENTS.md",
+                           "LICENSE", "README.md", "tests"] + SKILLS)
         self.assertEqual(root, expected)
         self.assertFalse(os.path.exists(os.path.join(ROOT, ".claude-plugin")))
         self.assertFalse(os.path.exists(os.path.join(ROOT, "trader-broker", "claude_desktop_config.example.json")))
@@ -104,8 +103,7 @@ class Repo(unittest.TestCase):
 
     def test_codex_config_and_agents_md(self):
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "AGENTS.md")))
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "mcp", "README.md")))
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "MIGRATION_AUDIT.md")))
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "trader-broker", "codex_mcp_example.toml")))
         with open(os.path.join(ROOT, ".codex", "config.toml"), "rb") as fh:
             cfg = tomllib.load(fh)
         self.assertEqual(cfg.get("approval_policy"), "on-request")
@@ -131,7 +129,7 @@ class Repo(unittest.TestCase):
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
             self.assertNotIn("jakeschincariol" + "@" + "gmail.com", text, rel)
-            if rel.startswith("tests" + os.sep) or rel in ("README.md", os.path.join("docs", "MIGRATION_AUDIT.md")):
+            if rel.startswith("tests" + os.sep) or rel == "README.md":
                 continue
             for old in V1_ONLY:
                 self.assertNotIn(old, text, rel)

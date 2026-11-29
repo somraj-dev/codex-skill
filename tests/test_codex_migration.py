@@ -70,7 +70,7 @@ class CodexConfigurationAndMcp(unittest.TestCase):
         self.assertNotIn("mcp_servers", cfg)
 
     def test_mcp_example_toml_enforces_paper_and_prompts(self):
-        path = os.path.join(ROOT, "mcp", "codex_mcp_example.toml")
+        path = os.path.join(ROOT, "trader-broker", "codex_mcp_example.toml")
         with open(path, "rb") as fh:
             doc = tomllib.load(fh)
         alpaca = doc["mcp_servers"]["alpaca"]

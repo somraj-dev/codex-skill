@@ -96,7 +96,7 @@ class TicketShape(unittest.TestCase):
 class CodexMcpConfig(unittest.TestCase):
     def test_example_is_paper_with_env_var_keys(self):
         import tomllib
-        with open(os.path.join(ROOT, "mcp", "codex_mcp_example.toml"), "rb") as fh:
+        with open(os.path.join(ROOT, "trader-broker", "codex_mcp_example.toml"), "rb") as fh:
             doc = tomllib.load(fh)
         server = doc["mcp_servers"]["alpaca"]
         self.assertEqual((server["command"], server["args"]), ("uvx", ["alpaca-mcp-server"]))

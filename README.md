@@ -2,7 +2,7 @@
 
 **11 OpenAI Codex CLI skills for quantitative day trading:** scan thousands of US equities, monitor breaking news and SEC 8-K filings, time entries bar by bar, plan stops and targets before entering, replay 10,000 simulated sessions before risking a dollar, size positions to strict loss limits, enforce pre-trade risk gates, and prepare paper-first broker tickets.
 
-> **Upstream Attribution:** Migrated to OpenAI Codex CLI from [Jakeschincariol/day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill) (MIT License, Copyright (c) 2026 Jake Schincariol). See [`docs/MIGRATION_AUDIT.md`](docs/MIGRATION_AUDIT.md) and [`docs/FINAL_MIGRATION_REPORT.md`](docs/FINAL_MIGRATION_REPORT.md) for the complete technical audit and migration record.
+> **Upstream Attribution:** Migrated to OpenAI Codex CLI from [Jakeschincariol/day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill) (MIT License, Copyright (c) 2026 Jake Schincariol).
 >
 > **Repository Home:** [https://github.com/somraj-dev/codex-skill](https://github.com/somraj-dev/codex-skill)
 
@@ -58,7 +58,7 @@ codex login
 - **OpenAI Codex CLI:** `codex` installed and authenticated (`codex-cli 0.172.0` verified)
 - **Git:** For cloning and version control
 - **Optional Tools:**
-  - `uv` / `uvx`: Required only if enabling the local Alpaca MCP broker server (`mcp/README.md`)
+  - `uv` / `uvx`: Required only if enabling the local Alpaca MCP broker server (`trader-broker/codex_mcp_example.toml`)
   - `pdftotext` (Poppler): Optional for automated text parsing of House Clerk PTR PDFs in `$trader-pelosi`
 
 ---
@@ -166,15 +166,13 @@ Project defaults live in [`.codex/config.toml`](.codex/config.toml) with:
 - `sandbox_mode = "workspace-write"`
 - `[sandbox_workspace_write]` `network_access = true`
 
-No broker MCP server or credentials are enabled by default. Copy templates from [`mcp/codex_mcp_example.toml`](mcp/codex_mcp_example.toml) into `%USERPROFILE%\.codex\config.toml` and follow [`mcp/README.md`](mcp/README.md) when connecting Alpaca or Interactive Brokers.
+No broker MCP server or credentials are enabled by default. Copy templates from [`trader-broker/codex_mcp_example.toml`](trader-broker/codex_mcp_example.toml) into `%USERPROFILE%\.codex\config.toml` when connecting Alpaca or Interactive Brokers.
 
 ---
 
 ## 9. TradingView Integration Prerequisites
 
-The upstream repository **does not include a TradingView MCP server**. Somraj Codex Trading Skills works completely out of the box using free public Nasdaq Trader, Yahoo Finance, SEC EDGAR, and House Clerk data.
-
-If you want to connect a third-party TradingView MCP or charting data provider later, see [`mcp/README.md`](mcp/README.md) for the exact data-format, read-only tool-boundary, and environment-variable credential requirements.
+The upstream repository **does not include a TradingView MCP server**. Somraj Codex Trading Skills works completely out of the box using free public Nasdaq Trader, Yahoo Finance, SEC EDGAR, and House Clerk data. Any third-party TradingView MCP added later should remain read-only (`enabled_tools` restricted to quotes/charts/watchlists) and store credentials solely in environment variables.
 
 ---
 
@@ -182,7 +180,7 @@ If you want to connect a third-party TradingView MCP or charting data provider l
 
 Paper trading is enforced by default across the entire system:
 - Copy `trader-budget/config.example.json` to `trader/config.json` (gitignored). Verify `"paper": true`.
-- In Alpaca MCP configuration (`mcp/codex_mcp_example.toml`), `ALPACA_PAPER_TRADE = "true"` is set explicitly, and paper API keys (`$env:ALPACA_API_KEY`, `$env:ALPACA_SECRET_KEY`) are separate from live keys.
+- In Alpaca MCP configuration (`trader-broker/codex_mcp_example.toml`), `ALPACA_PAPER_TRADE = "true"` is set explicitly, and paper API keys (`$env:ALPACA_API_KEY`, `$env:ALPACA_SECRET_KEY`) are separate from live keys.
 - `ticket.py show` clearly labels every order as `PAPER account` vs. `LIVE ACCOUNT, REAL MONEY`.
 - Never switch `"paper"` or `ALPACA_PAPER_TRADE` to live unless you have thoroughly tested on paper and explicitly edited your own local config.
 
@@ -195,7 +193,7 @@ Only `$trader-broker` (`trader-broker/ticket.py`) prepares orders for a broker, 
 2. **Explicit per-order user `"yes"`:** `ticket.py approve --index N --reply "yes"` rejects `"ok"`, `"sure"`, `"yes to all"`, questions, or mismatched tickers/quantities.
 3. **Interactive Codex CLI tool approval:** `approval_policy = "on-request"` + `approval_mode = "prompt"` on `place_stock_order` / `close_position` / `cancel_order_by_id`.
 
-Supported broker workflows documented in [`mcp/README.md`](mcp/README.md):
+Supported broker workflows documented in [`trader-broker/codex_mcp_example.toml`](trader-broker/codex_mcp_example.toml):
 - **Alpaca MCP (`alpacahq/alpaca-mcp-server`)** via `uvx` (paper default)
 - **Interactive Brokers (IBKR)** remote MCP (`https://api.ibkr.com/v1/api/mcp`) with final approval inside IBKR
 

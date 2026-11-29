@@ -59,7 +59,7 @@ Flag `--now "2026-10-19 10:15"` pins New York time.
 
 ## Broker MCP Setup (Codex CLI)
 
-See `mcp/README.md` and `mcp/codex_mcp_example.toml` for complete setup details:
+See `trader-broker/codex_mcp_example.toml` for the Codex TOML template:
 - **Alpaca MCP (`alpacahq/alpaca-mcp-server`)**: Paper trading by default (`ALPACA_PAPER_TRADE = "true"`). Store `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` in OS environment variables (`$env:ALPACA_API_KEY`, `$env:ALPACA_SECRET_KEY`) or `~/.codex/config.toml` outside git, never in committed files or chat.
 - **Interactive Brokers (IBKR)**: Remote MCP (`https://api.ibkr.com/v1/api/mcp`) drafts instructions requiring final user approval in IBKR. Requires `"broker": "ibkr"` in `trader/config.json` and valid IBKR authentication.
 - **Tool approval policy:** Never bypass Codex confirmation prompts for order-mutating tools (`place_stock_order`, `cancel_order_by_id`, `replace_order_by_id`, `close_position`). Keep `approval_policy = "on-request"` and per-tool approval set to `"prompt"`.
@@ -83,7 +83,7 @@ See `mcp/README.md` and `mcp/codex_mcp_example.toml` for complete setup details:
 
 - **Exit code `0`**: Ticket ready/approved/logged.
 - **Exit code `1`**: Not ready, blocked, ambiguous/rejected reply, missing state, or invalid order index. Never bypass a `NOT READY` error.
-- **Unconnected MCP server**: If no broker MCP server is configured/authenticated, stop after rendering/logging the local paper ticket and instruct the user to configure MCP per `mcp/README.md`.
+- **Unconnected MCP server**: If no broker MCP server is configured/authenticated, stop after rendering/logging the local paper ticket and instruct the user to configure MCP using `trader-broker/codex_mcp_example.toml`.
 
 ## Rules & What It Never Does
 
