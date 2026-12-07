@@ -9,7 +9,8 @@ from _load import ROOT
 
 US_SKILLS = ["trader-scanner", "trader-news", "trader-entry", "trader-exit", "trader-timemachine",
              "trader-risk", "trader-budget", "trader-broker", "trader-alerts", "trader-analyst",
-             "trader-pelosi"]
+             "trader-pelosi", "trader-data", "trader-quant", "trader-backtest", "trader-portfolio",
+             "trader-journal", "trader-regime"]
 SKILLS = US_SKILLS + ["trader-nse-scanner"]
 SCRIPTS = {
     "trader-scanner": "scan.py",
@@ -24,6 +25,12 @@ SCRIPTS = {
     "trader-analyst": "facts.py",
     "trader-pelosi": "ptr.py",
     "trader-nse-scanner": "nse_orb.py",
+    "trader-data": "data.py",
+    "trader-quant": "quant.py",
+    "trader-backtest": "backtest.py",
+    "trader-portfolio": "portfolio.py",
+    "trader-journal": "journal.py",
+    "trader-regime": "regime.py",
 }
 ORDER_PATH = ["trader-scanner", "trader-entry", "trader-exit", "trader-timemachine", "trader-budget",
               "trader-pelosi", "trader-risk", "trader-broker", "trader-alerts"]
@@ -86,7 +93,8 @@ class Repo(unittest.TestCase):
     def test_root_structure_is_codex_native(self):
         root = sorted(d for d in os.listdir(ROOT) if d not in (".git", "trader", ".DS_Store"))
         expected = sorted([".agents", ".codex", ".github", ".gitignore", "AGENTS.md",
-                           "LICENSE", "README.md", "alpha_mt5", "tests"] + SKILLS)
+                           "CODEX_ENVIRONMENT_AUDIT.md", "LICENSE", "README.md",
+                           "alpha_mt5", "docs", "documentation", "tests"] + SKILLS)
         self.assertEqual(root, expected)
         self.assertFalse(os.path.exists(os.path.join(ROOT, ".claude-plugin")))
         self.assertFalse(os.path.exists(os.path.join(ROOT, "trader-broker", "claude_desktop_config.example.json")))

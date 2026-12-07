@@ -1,0 +1,16 @@
+name: sma_cross_nse_example
+market: nse
+interval: 1d
+symbols:
+  - RELIANCE.NS
+strategy: sma_cross
+params:
+  fast_period: 10
+  slow_period: 30
+assumptions:
+  initial_capital: 100000
+  slippage_bps: 5
+  spread_bps: 2
+  commission_per_share: 0.0
+  min_commission: 20.0
+  max_volume_participation_pct: 5.0

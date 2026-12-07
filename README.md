@@ -32,6 +32,27 @@ Somraj Codex Trading Skills is a **zero-pip-dependency, Python 3.8+ standard-lib
 | `$trader-analyst` | Earnings Analyst | Pulls SEC EDGAR XBRL quarterly financials (`10-Q`/`10-K`) and Item 2.02 `8-K` press releases, flagging YoY growth, margins, derived Q4s, and one-offs. |
 | `$trader-pelosi` | Congress Tracker | Monitors US House Clerk STOCK Act Periodic Transaction Reports (PTRs), parses PDF rows, and flags disclosure delays and portfolio overlap. |
 | `$trader-nse-scanner` | NSE India Scanner | Scans Indian NSE-listed equities (`*.NS`) for 5-minute Opening Range Breakout paper setups with 2026 NSE holiday and IST session validation. |
+| `$trader-data` | Market Data Layer | Unified US & NSE OHLCV abstraction (Yahoo, Stooq, optional Alpaca Data API, offline fixtures) with ET/IST normalization and data-quality reports. |
+| `$trader-quant` | Quant Research | Momentum, mean reversion, pairs trading, Pearson/Spearman correlation, Engle-Granger cointegration, rolling z-scores, volatility, and factor beta. |
+| `$trader-backtest` | Strategy Backtester | Multi-year causal event-driven backtester with commissions, slippage, spread, liquidity caps, walk-forward OOS, and sensitivity grids. |
+| `$trader-portfolio` | Portfolio Analytics | Position tracking, sector/market exposure, realized/unrealized P&L, drawdown, volatility, beta, concentration HHI, and stress scenarios. |
+| `$trader-journal` | Trading Journal | Persistent trade lifecycle journal calculating expectancy, average R, win rate, profit factor, drawdown, and strategy-level performance. |
+| `$trader-regime` | Regime Detector | Advisory market regime detection (trending/ranging, volatility percentile, risk-on/off, breadth) for US (`SPY`) and NSE (`^NSEI`). |
+
+### Quantitative Terminal Command Mapping (US & NSE)
+
+| Terminal Command | Actual Script Command |
+| --- | --- |
+| `/market overview` | `python trader-data/data.py overview --market all` |
+| `/market regime` | `python trader-regime/regime.py overview --market all` |
+| `/scan nse` | `python trader-nse-scanner/nse_orb.py --symbols RELIANCE.NS,TCS.NS,INFY.NS` |
+| `/scan us` | `python trader-scanner/scan.py daily --symbols TSLA,NVDA,AMD` |
+| `/quant pairs AAPL MSFT` | `python trader-quant/quant.py pairs AAPL MSFT` |
+| `/backtest strategy.yaml` | `python trader-backtest/backtest.py run trader-backtest/strategy.example.yaml` |
+| `/portfolio overview` | `python trader-portfolio/portfolio.py overview --market all` |
+| `/portfolio exposure` | `python trader-portfolio/portfolio.py exposure` |
+| `/journal performance` | `python trader-journal/journal.py performance --market all` |
+| `/risk stress-test` | `python trader-portfolio/portfolio.py stress-test` |
 
 ---
 

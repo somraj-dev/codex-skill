@@ -1,0 +1,9 @@
+{
+  "benchmark_us": "SPY",
+  "benchmark_nse": "^NSEI",
+  "breadth_us": ["SPY", "QQQ", "AAPL", "MSFT", "NVDA"],
+  "breadth_nse": ["^NSEI", "^NSEBANK", "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS"],
+  "er_trending_threshold": 0.30,
+  "vol_high_percentile": 75.0,
+  "vol_low_percentile": 25.0
+}

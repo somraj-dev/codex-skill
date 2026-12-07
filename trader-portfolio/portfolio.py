@@ -57,7 +57,8 @@ def _extract_positions(portfolio_doc, prices_doc):
 
     price_map = {}
     if isinstance(prices_doc, dict):
-        for k, v in prices_doc.items():
+        raw_prices = prices_doc.get("prices") if isinstance(prices_doc.get("prices"), dict) else prices_doc
+        for k, v in raw_prices.items():
             if isinstance(v, dict) and "price" in v:
                 price_map[k.upper()] = float(v["price"])
             elif isinstance(v, (int, float)):
@@ -65,13 +66,18 @@ def _extract_positions(portfolio_doc, prices_doc):
 
     positions = []
     for p in raw_pos:
-        sym = str(p.get("symbol", "")).strip().upper()
+        sym = str(p.get("symbol") or p.get("ticker") or "").strip().upper()
         if not sym:
             continue
-        qty = float(p.get("qty", p.get("shares", 0)) or 0)
+        qty = float(p.get("qty") if p.get("qty") is not None else (p.get("shares") or 0))
         if qty == 0:
             continue
         avg_cost = float(p.get("avg_cost", p.get("entry", p.get("cost_basis", 0))) or 0)
+        if avg_cost == 0 and isinstance(p.get("lots"), list) and p["lots"]:
+            tot_sh = sum(float(l.get("shares", 0) or 0) for l in p["lots"])
+            tot_cost = sum(float(l.get("cost", 0) or 0) for l in p["lots"])
+            if tot_sh > 0:
+                avg_cost = tot_cost / tot_sh
         mkt_price = p.get("current_price", p.get("price"))
         if mkt_price is None:
             mkt_price = price_map.get(sym, avg_cost)

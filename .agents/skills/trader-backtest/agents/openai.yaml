@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Backtest"
+  short_description: "Event-driven backtesting, walk-forward, and sensitivity analysis."
+  default_prompt: "Use $trader-backtest to run causal backtests, walk-forward tests, or parameter sensitivity."
+policy:
+  allow_implicit_invocation: true

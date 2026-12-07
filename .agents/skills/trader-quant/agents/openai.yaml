@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Quant"
+  short_description: "Pairs, cointegration, z-scores, volatility, beta, and factor research."
+  default_prompt: "Use $trader-quant to analyze pairs, cointegration, factor beta, or statistical signals."
+policy:
+  allow_implicit_invocation: true

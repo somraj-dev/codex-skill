@@ -46,3 +46,18 @@ python trader-data/data.py quality RELIANCE.NS --market nse --interval 5m --json
 
 - Delayed data is always labeled `"delayed"`, `"end_of_day"`, `"paper_api"`, or `"offline_fixture"`—never `"real_time"`.
 - Missing candles, duplicate timestamps, invalid OHLC rows, and stale quotes are explicitly flagged in `quality`.
+
+## Supported Markets & Timezones
+
+- **US Equities (`--market us`):** Normalized to `America/New_York` (ET, DST-aware) and UTC. Regular session missing-candle detection covers `09:30`-`16:00` ET.
+- **NSE India (`--market nse`):** Normalized to `Asia/Kolkata` (`+05:30` IST) and UTC. Automatically appends `.NS` for Indian equities (while preserving `^NSEI`, `^NSEBANK`). Regular session missing-candle detection covers `09:15`-`15:30` IST.
+
+## Output Contracts
+
+- `ohlcv_series` (`trader-data/schemas/ohlcv_series.schema.json`): Versioned (`1.0.0`) normalized bars, provider attribution, `data_class`, corporate actions (`splits`, `dividends`), and fallback chain.
+- `data_quality_report` (`trader-data/schemas/data_quality_report.schema.json`): Counts of raw/clean bars, duplicate timestamps removed, invalid OHLC bars dropped, missing intervals, and freshness status.
+
+## Error Handling
+
+- **Exit code `0`**: Data fetched and normalized successfully.
+- **Exit code `1`**: All providers failed or zero valid bars remained.

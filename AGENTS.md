@@ -47,6 +47,12 @@ Codex CLI discovers project skills automatically from `.agents/skills/*/SKILL.md
 | `$trader-analyst` | `trader-analyst/facts.py` | SEC EDGAR XBRL quarterly financials and Item 2.02 8-K summary |
 | `$trader-pelosi` | `trader-pelosi/ptr.py` | House Clerk STOCK Act PTR disclosure tracker and PDF parser |
 | `$trader-nse-scanner` | `trader-nse-scanner/nse_orb.py` | NSE India 5-minute ORB paper scanner (IST, 2026 NSE holidays) |
+| `$trader-data` | `trader-data/data.py` | Unified US & NSE market data abstraction and data-quality reports |
+| `$trader-quant` | `trader-quant/quant.py` | Pairs, cointegration, correlation, z-scores, volatility, and factor beta |
+| `$trader-backtest` | `trader-backtest/backtest.py` | Causal event-driven backtester with walk-forward and sensitivity |
+| `$trader-portfolio` | `trader-portfolio/portfolio.py` | Portfolio exposure, P&L, drawdown, beta, and stress scenarios |
+| `$trader-journal` | `trader-journal/journal.py` | Persistent trade journal, expectancy, average R, and profit factor |
+| `$trader-regime` | `trader-regime/regime.py` | Advisory US & NSE market regime classification |
 
 ---
 

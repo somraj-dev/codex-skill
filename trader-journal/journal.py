@@ -103,7 +103,7 @@ def sync_from_workspace(
 
     risk = _read_json(risk_path)
     if isinstance(risk, dict):
-        for v in risk.get("verdicts") or risk.get("orders") or []:
+        for v in risk.get("results") or risk.get("verdicts") or risk.get("orders") or []:
             if isinstance(v, dict) and v.get("symbol"):
                 ts = risk.get("checked_at") or utc_iso(datetime.now(UTC))
                 _, is_new = append_entry(
@@ -116,8 +116,13 @@ def sync_from_workspace(
     if isinstance(broker, dict):
         for b in broker.get("orders") or broker.get("fills") or []:
             if isinstance(b, dict) and b.get("symbol"):
-                ts = b.get("timestamp") or b.get("filled_at") or utc_iso(datetime.now(UTC))
-                stage = "outcome" if b.get("realized_pnl") is not None else "broker"
+                ts = b.get("at") or b.get("timestamp") or b.get("filled_at") or utc_iso(datetime.now(UTC))
+                if b.get("realized_pnl") is not None:
+                    stage = "outcome"
+                elif b.get("status") == "filled":
+                    stage = "fill"
+                else:
+                    stage = "broker"
                 _, is_new = append_entry(
                     journal_path, b["symbol"], infer_market(b["symbol"]),
                     stage, b, strategy=b.get("strategy", "manual"), timestamp=ts

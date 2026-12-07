@@ -1,0 +1,10 @@
+{
+  "initial_capital": 10000.0,
+  "slippage_bps": 2.0,
+  "spread_bps": 1.0,
+  "commission_per_share": 0.005,
+  "min_commission": 1.0,
+  "max_volume_participation_pct": 5.0,
+  "position_pct": 95.0,
+  "seed": 42
+}

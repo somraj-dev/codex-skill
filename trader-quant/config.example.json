@@ -1,0 +1,10 @@
+{
+  "default_market": "us",
+  "zscore_lookback": 20,
+  "entry_z": 2.0,
+  "exit_z": 0.5,
+  "adf_critical_5pct": -2.86,
+  "ewma_lambda": 0.94,
+  "benchmark_us": "SPY",
+  "benchmark_nse": "^NSEI"
+}

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Regime"
+  short_description: "Detect trending/ranging, volatility, and risk-on/off regimes."
+  default_prompt: "Use $trader-regime to classify the current US or NSE market regime."
+policy:
+  allow_implicit_invocation: true
