@@ -1,0 +1,23 @@
+{
+  "default_market": "us",
+  "benchmark_us": "SPY",
+  "benchmark_nse": "^NSEI",
+  "max_sector_pct": 40.0,
+  "max_single_position_pct": 75.0,
+  "min_cash_buffer_pct": 10.0,
+  "sectors": {
+    "AAPL": "Technology",
+    "MSFT": "Technology",
+    "NVDA": "Semiconductors",
+    "AMD": "Semiconductors",
+    "TSLA": "Consumer Discretionary",
+    "SPY": "Index ETF",
+    "QQQ": "Index ETF",
+    "RELIANCE.NS": "Energy & Telecom",
+    "TCS.NS": "IT Services",
+    "INFY.NS": "IT Services",
+    "HDFCBANK.NS": "Financials",
+    "^NSEI": "Index",
+    "^NSEBANK": "Index"
+  }
+}

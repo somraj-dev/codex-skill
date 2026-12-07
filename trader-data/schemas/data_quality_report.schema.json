@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "data_quality_report",
+  "type": "object",
+  "required": ["schema_version", "contract", "symbol", "market", "provider", "interval", "bars_raw", "bars_clean", "duplicate_count", "invalid_ohlc_count", "missing_count", "is_fresh"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "contract": { "const": "data_quality_report" },
+    "symbol": { "type": "string" },
+    "market": { "enum": ["us", "nse"] },
+    "provider": { "type": "string" },
+    "interval": { "type": "string" },
+    "bars_raw": { "type": "integer" },
+    "bars_clean": { "type": "integer" },
+    "duplicate_count": { "type": "integer" },
+    "invalid_ohlc_count": { "type": "integer" },
+    "missing_intervals": { "type": "array", "items": { "type": "string" } },
+    "missing_count": { "type": "integer" },
+    "stale_minutes": { "type": ["number", "null"] },
+    "is_fresh": { "type": "boolean" },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  }
+}

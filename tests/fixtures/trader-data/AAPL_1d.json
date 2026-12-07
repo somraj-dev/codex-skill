@@ -1,0 +1,33 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {"symbol": "AAPL"},
+        "timestamp": [1796481000, 1796567400],
+        "events": {
+          "splits": {
+            "1796567400": {"date": 1796567400, "numerator": 2, "denominator": 1, "splitRatio": "2:1"}
+          },
+          "dividends": {
+            "1796481000": {"date": 1796481000, "amount": 0.25}
+          }
+        },
+        "indicators": {
+          "quote": [
+            {
+              "open": [200.0, 101.0],
+              "high": [204.0, 103.0],
+              "low": [199.0, 100.0],
+              "close": [202.0, 102.0],
+              "volume": [50000000, 48000000]
+            }
+          ],
+          "adjclose": [
+            {"adjclose": [101.0, 102.0]}
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

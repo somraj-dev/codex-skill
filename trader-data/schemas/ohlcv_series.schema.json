@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ohlcv_series",
+  "type": "object",
+  "required": ["schema_version", "contract", "symbol", "market", "timezone", "provider", "data_class", "interval", "bars", "quality"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "contract": { "const": "ohlcv_series" },
+    "symbol": { "type": "string" },
+    "market": { "enum": ["us", "nse"] },
+    "timezone": { "enum": ["America/New_York", "Asia/Kolkata"] },
+    "provider": { "type": "string" },
+    "data_class": { "enum": ["delayed", "end_of_day", "paper_api", "offline_fixture"] },
+    "interval": { "type": "string" },
+    "adjusted": { "type": "boolean" },
+    "bars": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["timestamp_utc", "timestamp_local", "open", "high", "low", "close", "volume"],
+        "properties": {
+          "timestamp_utc": { "type": "string" },
+          "timestamp_local": { "type": "string" },
+          "open": { "type": "number" },
+          "high": { "type": "number" },
+          "low": { "type": "number" },
+          "close": { "type": "number" },
+          "volume": { "type": "number" }
+        }
+      }
+    },
+    "quality": { "type": "object" }
+  }
+}

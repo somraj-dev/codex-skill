@@ -1,0 +1,11 @@
+{
+  "default_market": "us",
+  "provider_order_us": ["yahoo", "stooq"],
+  "provider_order_nse": ["yahoo", "stooq"],
+  "max_age_minutes_intraday": 15,
+  "max_age_minutes_daily": 4320,
+  "rate_limit_pause_seconds": 0.5,
+  "max_retries": 2,
+  "us_overview_symbols": ["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "TSLA"],
+  "nse_overview_symbols": ["^NSEI", "^NSEBANK", "RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS"]
+}

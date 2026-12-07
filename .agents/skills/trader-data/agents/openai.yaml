@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Data"
+  short_description: "Unified US & NSE market data, quality checks, and normalization."
+  default_prompt: "Use $trader-data to fetch, normalize, or audit market data quality for US or NSE symbols."
+policy:
+  allow_implicit_invocation: true

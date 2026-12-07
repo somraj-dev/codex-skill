@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Portfolio"
+  short_description: "Analyze portfolio exposure, drawdown, beta, and stress scenarios."
+  default_prompt: "Use $trader-portfolio to review portfolio overview, sector exposure, or stress tests."
+policy:
+  allow_implicit_invocation: true

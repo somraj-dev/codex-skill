@@ -1,0 +1,5 @@
+{
+  "journal_path": "trader/state/journal.json",
+  "default_market": "us",
+  "default_strategy": "orb"
+}

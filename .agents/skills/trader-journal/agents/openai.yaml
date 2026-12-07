@@ -1,0 +1,6 @@
+interface:
+  display_name: "Trader Journal"
+  short_description: "Record trade lifecycle events and compute expectancy, R, and win rate."
+  default_prompt: "Use $trader-journal to sync trade records or compute strategy performance."
+policy:
+  allow_implicit_invocation: true
