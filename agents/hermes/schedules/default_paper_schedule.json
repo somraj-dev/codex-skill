@@ -1,0 +1,35 @@
+{
+  "schema_version": "1.0.0",
+  "mode": "PAPER_AND_RESEARCH_ONLY",
+  "default_poll_seconds": 300,
+  "tasks": [
+    {
+      "name": "market_overview",
+      "task_type": "data.overview",
+      "args": ["--market", "all", "--cache"],
+      "every_seconds": 300,
+      "enabled": true
+    },
+    {
+      "name": "market_regime",
+      "task_type": "regime.overview",
+      "args": ["--market", "all"],
+      "every_seconds": 900,
+      "enabled": true
+    },
+    {
+      "name": "paper_sim_step",
+      "task_type": "paper.step",
+      "args": ["--json"],
+      "every_seconds": 60,
+      "enabled": true
+    },
+    {
+      "name": "journal_sync",
+      "task_type": "journal.sync",
+      "args": ["--json"],
+      "every_seconds": 300,
+      "enabled": true
+    }
+  ]
+}

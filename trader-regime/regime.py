@@ -122,9 +122,10 @@ def classify_regime(series, breadth_series=None, er_threshold=0.30):
 
 def _run_market(market, benchmark=None, breadth_syms=None, range_str="6mo", offline_path=None):
     bench = benchmark or ("^NSEI" if market == "nse" else "SPY")
+    use_cache = not bool(offline_path)
     series = data_mod.fetch_series(
         bench, market=market, interval="1d", range_str=range_str,
-        adjusted=True, offline_path=offline_path,
+        adjusted=True, offline_path=offline_path, use_cache=use_cache,
     )
     b_series = []
     if breadth_syms:

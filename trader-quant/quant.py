@@ -251,8 +251,9 @@ def analyze_factors(series_asset, series_bench):
 
 
 def cmd_pairs(args):
-    sa = data_mod.fetch_series(args.symbol_a, market=args.market, interval=args.interval, range_str=args.range, adjusted=True, offline_path=args.offline)
-    sb = data_mod.fetch_series(args.symbol_b, market=args.market, interval=args.interval, range_str=args.range, adjusted=True, offline_path=args.offline)
+    use_cache = not bool(args.offline)
+    sa = data_mod.fetch_series(args.symbol_a, market=args.market, interval=args.interval, range_str=args.range, adjusted=True, offline_path=args.offline, use_cache=use_cache)
+    sb = data_mod.fetch_series(args.symbol_b, market=args.market, interval=args.interval, range_str=args.range, adjusted=True, offline_path=args.offline, use_cache=use_cache)
     res = analyze_pairs(sa, sb, lookback=args.lookback, entry_z=args.entry_z)
     if args.json:
         print(json.dumps(res, indent=2))

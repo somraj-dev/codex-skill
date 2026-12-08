@@ -461,7 +461,7 @@ def walk_forward_backtest(bars, symbol, market, interval, strategy, params, assu
 def _load_bars_for_cmd(symbol, market, interval, range_str, offline_path, adjusted=True):
     series = data_mod.fetch_series(
         symbol=symbol, market=market, interval=interval, range_str=range_str,
-        adjusted=adjusted, offline_path=offline_path,
+        adjusted=adjusted, offline_path=offline_path, use_cache=not bool(offline_path),
     )
     return series["bars"], series["symbol"], series["market"]
 

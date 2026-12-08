@@ -94,7 +94,7 @@ class Repo(unittest.TestCase):
         root = sorted(d for d in os.listdir(ROOT) if d not in (".git", "trader", ".DS_Store"))
         expected = sorted([".agents", ".codex", ".github", ".gitignore", "AGENTS.md",
                            "CODEX_ENVIRONMENT_AUDIT.md", "LICENSE", "README.md",
-                           "alpha_mt5", "docs", "documentation", "tests"] + SKILLS)
+                           "agents", "alpha_mt5", "docs", "documentation", "tests"] + SKILLS)
         self.assertEqual(root, expected)
         self.assertFalse(os.path.exists(os.path.join(ROOT, ".claude-plugin")))
         self.assertFalse(os.path.exists(os.path.join(ROOT, "trader-broker", "claude_desktop_config.example.json")))

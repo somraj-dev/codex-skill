@@ -424,6 +424,33 @@ def normalize_and_validate(
     return clean, quality
 
 
+def _cache_path(cache_dir, market, symbol, interval, range_str, adjusted):
+    safe = symbol.replace("^", "_").replace("/", "_")
+    adj_tag = "adj" if adjusted else "raw"
+    return os.path.join(cache_dir, "v1_{0}_{1}_{2}_{3}_{4}.json".format(market, safe, interval, range_str, adj_tag))
+
+
+def _read_cache(path, ttl_seconds, now_dt):
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            doc = json.load(fh)
+        fetched_at = doc.get("fetched_at")
+        if not fetched_at:
+            return None
+        age = (now_dt - parse_timestamp(fetched_at)).total_seconds()
+        if 0.0 <= age <= float(ttl_seconds):
+            q = doc.get("quality") or {}
+            q["cache_hit"] = True
+            q["cache_age_seconds"] = round(age, 2)
+            doc["quality"] = q
+            return doc
+    except Exception:
+        return None
+    return None
+
+
 def fetch_series(
     symbol,
     market=None,
@@ -434,9 +461,20 @@ def fetch_series(
     offline_path=None,
     now_utc=None,
     max_age_minutes=None,
+    use_cache=False,
+    cache_dir="trader/cache",
+    cache_ttl_seconds=60,
 ):
     """Fetch, normalize, and validate OHLCV data with provider fallback."""
     norm_sym, norm_mkt = normalize_symbol(symbol, market)
+    now_dt = now_utc or datetime.now(UTC)
+    cpath = None
+    if use_cache and not offline_path:
+        cpath = _cache_path(cache_dir, norm_mkt, norm_sym, interval, range_str, adjusted)
+        cached = _read_cache(cpath, cache_ttl_seconds, now_dt)
+        if cached is not None:
+            return cached
+
     fallback_chain = []
     warnings = []
 
@@ -503,7 +541,8 @@ def fetch_series(
         max_age_minutes=max_age_minutes,
     )
     quality["warnings"] = warnings + quality["warnings"]
-    return make_ohlcv_series(
+    quality["cache_hit"] = False
+    series = make_ohlcv_series(
         symbol=norm_sym,
         market=norm_mkt,
         provider=used_provider,
@@ -514,8 +553,14 @@ def fetch_series(
         adjusted=adjusted,
         corporate_actions=actions,
         fallback_chain=fallback_chain,
-        fetched_at=utc_iso(now_utc or datetime.now(UTC)),
+        fetched_at=utc_iso(now_dt),
     )
+    if cpath and clean:
+        try:
+            _write_json(cpath, series)
+        except Exception:
+            pass
+    return series
 
 
 def _default_out_path(symbol, market, interval):
@@ -550,6 +595,8 @@ def cmd_fetch(args):
         offline_path=args.offline,
         now_utc=_parse_now(args.now),
         max_age_minutes=args.max_age_minutes,
+        use_cache=args.cache,
+        cache_ttl_seconds=args.cache_ttl,
     )
     out_path = args.out or _default_out_path(series["symbol"], series["market"], series["interval"])
     if args.write:
@@ -580,6 +627,8 @@ def cmd_quality(args):
         offline_path=args.offline,
         now_utc=_parse_now(args.now),
         max_age_minutes=args.max_age_minutes,
+        use_cache=args.cache,
+        cache_ttl_seconds=args.cache_ttl,
     )
     q = series["quality"]
     if args.json:
@@ -622,6 +671,8 @@ def cmd_overview(args):
                 provider=args.provider,
                 offline_path=args.offline,
                 now_utc=now_dt,
+                use_cache=args.cache,
+                cache_ttl_seconds=args.cache_ttl,
             )
             bars = series["bars"]
             if len(bars) >= 2:
@@ -675,6 +726,8 @@ def build_parser():
         sp.add_argument("--offline", default=None)
         sp.add_argument("--now", default=None)
         sp.add_argument("--max-age-minutes", type=float, default=None)
+        sp.add_argument("--cache", action="store_true")
+        sp.add_argument("--cache-ttl", type=int, default=60)
         if name == "fetch":
             sp.add_argument("--write", action="store_true")
             sp.add_argument("--out", default=None)
@@ -687,6 +740,8 @@ def build_parser():
     ov.add_argument("--provider", choices=["auto", "yahoo", "stooq", "alpaca", "offline"], default="auto")
     ov.add_argument("--offline", default=None)
     ov.add_argument("--now", default=None)
+    ov.add_argument("--cache", action="store_true")
+    ov.add_argument("--cache-ttl", type=int, default=60)
     ov.add_argument("--json", action="store_true")
     ov.set_defaults(func=cmd_overview)
     return p
