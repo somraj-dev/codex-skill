@@ -26,14 +26,46 @@ def cmd_enqueue(args):
         requester=args.requester,
         idempotency_key=args.idempotency_key,
         permissions_path=args.permissions,
+        priority=args.priority,
+        assigned_to=args.assign,
+        max_retries=args.max_retries,
+        timeout_seconds=args.timeout,
     )
     if args.json:
         print(json.dumps({"created": created, "task": task}, indent=2))
     else:
-        print("{0}: {1} ({2}) [{3}]".format(
+        print("{0}: {1} ({2}) [{3}] owner={4} prio={5}".format(
             "Enqueued" if created else "Duplicate skipped",
-            task["task_id"], task["task_type"], task["status"]
+            task["task_id"], task["task_type"], task["status"],
+            task.get("assigned_to"), task.get("priority")
         ))
+    return 0
+
+
+def cmd_assign(args):
+    t = bus.assign_task(args.queue, args.task_id, args.assignee)
+    print(json.dumps(t, indent=2) if args.json else "Assigned {0} -> {1}".format(t["task_id"], t["assigned_to"]))
+    return 0
+
+
+def cmd_cancel(args):
+    t = bus.cancel_task(args.queue, args.task_id, reason=args.reason)
+    print(json.dumps(t, indent=2) if args.json else "Cancelled {0}".format(t["task_id"]))
+    return 0
+
+
+def cmd_reject(args):
+    t = bus.reject_task(args.queue, args.task_id, reason=args.reason)
+    print(json.dumps(t, indent=2) if args.json else "Rejected {0}".format(t["task_id"]))
+    return 0
+
+
+def cmd_reconcile(args):
+    rec = bus.reconcile_queue(args.queue)
+    if args.json:
+        print(json.dumps(rec, indent=2))
+    else:
+        print("MARCUS RECONCILE: total={0} | status={1}".format(rec["total"], rec["by_status"]))
     return 0
 
 
@@ -43,6 +75,7 @@ def cmd_run_next(args):
         worker_id=args.worker,
         permissions_path=args.permissions,
         timeout=args.timeout,
+        match_assignee=args.match_assignee,
     )
     if res is None:
         if args.json:
@@ -96,14 +129,45 @@ def build_parser():
     eq.add_argument("task_type", help="Allowlisted task type (e.g. data.overview, quant.pairs)")
     eq.add_argument("--args", default="", help="Quoted CLI arguments for the task")
     eq.add_argument("--requester", default="codex")
+    eq.add_argument("--assign", choices=["codex", "hermes", "marcus"], default=None)
+    eq.add_argument("--priority", type=int, default=5)
+    eq.add_argument("--max-retries", type=int, default=1)
+    eq.add_argument("--timeout", type=int, default=60)
     eq.add_argument("--idempotency-key", default=None)
     eq.add_argument("--queue", default="trader/state/tasks.json")
     eq.add_argument("--permissions", default="agents/hermes/permissions.yaml")
     eq.add_argument("--json", action="store_true")
     eq.set_defaults(func=cmd_enqueue)
 
+    asg = sub.add_parser("assign")
+    asg.add_argument("task_id")
+    asg.add_argument("assignee", choices=["codex", "hermes", "marcus"])
+    asg.add_argument("--queue", default="trader/state/tasks.json")
+    asg.add_argument("--json", action="store_true")
+    asg.set_defaults(func=cmd_assign)
+
+    cn = sub.add_parser("cancel")
+    cn.add_argument("task_id")
+    cn.add_argument("--reason", default="cancelled_by_operator")
+    cn.add_argument("--queue", default="trader/state/tasks.json")
+    cn.add_argument("--json", action="store_true")
+    cn.set_defaults(func=cmd_cancel)
+
+    rj = sub.add_parser("reject")
+    rj.add_argument("task_id")
+    rj.add_argument("--reason", default="rejected_by_policy")
+    rj.add_argument("--queue", default="trader/state/tasks.json")
+    rj.add_argument("--json", action="store_true")
+    rj.set_defaults(func=cmd_reject)
+
+    rc = sub.add_parser("reconcile")
+    rc.add_argument("--queue", default="trader/state/tasks.json")
+    rc.add_argument("--json", action="store_true")
+    rc.set_defaults(func=cmd_reconcile)
+
     rn = sub.add_parser("run-next")
     rn.add_argument("--worker", default="codex")
+    rn.add_argument("--match-assignee", action="store_true")
     rn.add_argument("--queue", default="trader/state/tasks.json")
     rn.add_argument("--permissions", default="agents/hermes/permissions.yaml")
     rn.add_argument("--timeout", type=int, default=60)

@@ -19,6 +19,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import bus  # noqa: E402
+import hermes_bridge  # noqa: E402
+import orchestrator  # noqa: E402
 import paper_sim  # noqa: E402
 
 
@@ -97,6 +99,8 @@ def run_cycle(
         })
 
     pf = paper_sim._init_portfolio(portfolio_path)
+    hermes_exe = hermes_bridge.find_hermes_binary()
+    q_rec = bus.reconcile_queue(queue_path)
     elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
     event = {
         "timestamp": _utc_iso(),
@@ -107,6 +111,8 @@ def run_cycle(
         "latency_ms": elapsed_ms,
         "paper_cash": pf["cash"],
         "paper_open_positions": len(pf["positions"]),
+        "hermes_installed": bool(hermes_exe),
+        "queue_totals": q_rec["by_status"],
         "details": ran,
     }
     _append_telemetry(telemetry_path, event)
@@ -170,6 +176,18 @@ def cmd_summary(args):
     return 0
 
 
+def cmd_daily_summary(args):
+    rep = orchestrator.shadow_trial_report(telemetry_path=args.telemetry)
+    if args.json:
+        print(json.dumps(rep, indent=2))
+    else:
+        print("MARCUS DAILY SUMMARY: uptime_cycles={0} tasks={1} fills={2} equity={3:.2f}".format(
+            rep["system_uptime_cycles"], rep["research_tasks_generated"],
+            rep["paper_orders_simulated"], rep["portfolio_performance"]["equity"]
+        ))
+    return 0
+
+
 def build_parser():
     p = argparse.ArgumentParser(description="Marcus Phase 5 Monitoring & Telemetry")
     sub = p.add_subparsers(dest="command", required=True)
@@ -191,6 +209,11 @@ def build_parser():
     sm.add_argument("--limit", type=int, default=20)
     sm.add_argument("--json", action="store_true")
     sm.set_defaults(func=cmd_summary)
+
+    ds = sub.add_parser("daily-summary")
+    ds.add_argument("--telemetry", default="trader/state/marcus_telemetry.jsonl")
+    ds.add_argument("--json", action="store_true")
+    ds.set_defaults(func=cmd_daily_summary)
     return p
 
 

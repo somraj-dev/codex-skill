@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -57,41 +58,117 @@ class PolicyViolationError(PermissionError):
 
 
 class FileLock:
-    """Atomic cross-process lock using O_CREAT | O_EXCL lockfiles."""
+    """Atomic cross-process lock using in-process threading.Lock + O_CREAT | O_EXCL."""
 
-    def __init__(self, target_path, timeout=5.0, poll_interval=0.05):
-        self.lock_path = target_path + ".lock"
+    _PROCESS_LOCKS_GUARD = threading.Lock()
+    _PROCESS_LOCKS = {}
+
+    def __init__(self, target_path, timeout=5.0, poll_interval=0.05, stale_seconds=30.0):
+        self.lock_path = os.path.abspath(target_path + ".lock")
         self.timeout = float(timeout)
         self.poll_interval = float(poll_interval)
+        self.stale_seconds = float(stale_seconds)
         self._acquired = False
+        self._thread_acquired = False
+        self.recovered_stale = False
+        with FileLock._PROCESS_LOCKS_GUARD:
+            if self.lock_path not in FileLock._PROCESS_LOCKS:
+                FileLock._PROCESS_LOCKS[self.lock_path] = threading.Lock()
+            self._tlock = FileLock._PROCESS_LOCKS[self.lock_path]
+
+    def _is_pid_alive(self, pid):
+        if pid <= 0:
+            return False
+        if pid == os.getpid():
+            return True
+        if os.name == "nt":
+            try:
+                import ctypes
+                SYNCHRONIZE = 0x00100000
+                PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+                handle = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+                if handle:
+                    ctypes.windll.kernel32.CloseHandle(handle)
+                    return True
+                return False
+            except Exception:
+                return True
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def _try_break_stale_lock(self):
+        try:
+            with open(self.lock_path, "r", encoding="utf-8") as fh:
+                content = fh.read().strip()
+            if not content or ":" not in content:
+                return False
+            parts = content.split(":")
+            lock_pid = int(parts[0]) if parts[0].isdigit() else -1
+            lock_ts = float(parts[1]) if len(parts) > 1 else 0.0
+            if lock_pid <= 0 or lock_ts <= 0:
+                return False
+            age = time.time() - lock_ts
+            pid_dead = not self._is_pid_alive(lock_pid)
+            if pid_dead or age >= self.stale_seconds:
+                os.unlink(self.lock_path)
+                self.recovered_stale = True
+                return True
+        except FileNotFoundError:
+            return True
+        except Exception:
+            return False
+        return False
 
     def acquire(self):
         parent = os.path.dirname(self.lock_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
+        if not self._tlock.acquire(timeout=self.timeout):
+            raise LockTimeoutError("Timed out waiting for thread lock: {0}".format(self.lock_path))
+        self._thread_acquired = True
         deadline = time.monotonic() + self.timeout
-        while True:
-            try:
-                fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+        try:
+            while True:
                 try:
-                    info = "{0}:{1}\n".format(os.getpid(), time.time())
-                    os.write(fd, info.encode("utf-8"))
-                finally:
-                    os.close(fd)
-                self._acquired = True
-                return
-            except FileExistsError:
-                if time.monotonic() >= deadline:
-                    raise LockTimeoutError("Timed out waiting for lock: {0}".format(self.lock_path))
-                time.sleep(self.poll_interval)
+                    fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+                    try:
+                        info = "{0}:{1}\n".format(os.getpid(), time.time())
+                        os.write(fd, info.encode("utf-8"))
+                    finally:
+                        os.close(fd)
+                    self._acquired = True
+                    return
+                except (FileExistsError, PermissionError):
+                    if self._try_break_stale_lock():
+                        continue
+                    if time.monotonic() >= deadline:
+                        raise LockTimeoutError("Timed out waiting for lock: {0}".format(self.lock_path))
+                    time.sleep(self.poll_interval)
+        except Exception:
+            if self._thread_acquired:
+                self._tlock.release()
+                self._thread_acquired = False
+            raise
 
     def release(self):
-        if self._acquired:
-            try:
-                os.unlink(self.lock_path)
-            except FileNotFoundError:
-                pass
-            self._acquired = False
+        try:
+            if self._acquired:
+                for _ in range(5):
+                    try:
+                        os.unlink(self.lock_path)
+                        break
+                    except FileNotFoundError:
+                        break
+                    except PermissionError:
+                        time.sleep(0.01)
+                self._acquired = False
+        finally:
+            if self._thread_acquired:
+                self._tlock.release()
+                self._thread_acquired = False
 
     def __enter__(self):
         self.acquire()
@@ -180,6 +257,15 @@ def _write_queue(queue_path, doc):
     os.replace(tmp, queue_path)
 
 
+def default_assignee(task_type):
+    """Route task ownership per Marcus Phase 5 responsibilities."""
+    if task_type.startswith(("backtest.", "quant.", "risk.", "portfolio.")):
+        return "codex"
+    if task_type.startswith(("data.", "scan.", "news.", "regime.", "alerts.")):
+        return "hermes"
+    return "marcus"
+
+
 def enqueue_task(
     queue_path,
     task_type,
@@ -187,11 +273,18 @@ def enqueue_task(
     requester="hermes",
     idempotency_key=None,
     permissions_path="agents/hermes/permissions.yaml",
+    priority=5,
+    assigned_to=None,
+    max_retries=1,
+    timeout_seconds=60,
 ):
-    """Validate policy and atomically enqueue a task with optional idempotency."""
+    """Validate policy and atomically enqueue a task with priority, owner & idempotency."""
     perms = load_permissions(permissions_path)
     validate_task_policy(task_type, perms)
     arg_list = [str(a) for a in (args or [])]
+    prio = max(1, min(10, int(priority)))
+    owner = assigned_to or default_assignee(task_type)
+    status = "assigned" if assigned_to else "pending"
 
     with FileLock(queue_path):
         doc = _read_queue(queue_path)
@@ -206,8 +299,13 @@ def enqueue_task(
             "task_type": task_type,
             "args": arg_list,
             "requester": requester,
+            "assigned_to": owner,
+            "priority": prio,
+            "max_retries": int(max_retries),
+            "retry_count": 0,
+            "timeout_seconds": int(timeout_seconds),
             "idempotency_key": idempotency_key,
-            "status": "pending",
+            "status": status,
             "created_at": _utc_iso(),
             "claimed_by": None,
             "started_at": None,
@@ -215,28 +313,81 @@ def enqueue_task(
             "exit_code": None,
             "stdout_tail": None,
             "stderr_tail": None,
+            "reject_reason": None,
         }
         doc["tasks"].append(task)
         _write_queue(queue_path, doc)
         return task, True
 
 
-def claim_next_task(queue_path, worker_id="codex"):
-    """Atomically claim the oldest pending task."""
+def claim_next_task(queue_path, worker_id="codex", match_assignee=False):
+    """Atomically claim the highest-priority pending/assigned task."""
+    with FileLock(queue_path):
+        doc = _read_queue(queue_path)
+        candidates = []
+        for idx, t in enumerate(doc["tasks"]):
+            st = t.get("status")
+            if st not in ("pending", "assigned"):
+                continue
+            if match_assignee and t.get("assigned_to") and t.get("assigned_to") != worker_id:
+                continue
+            candidates.append((int(t.get("priority", 5)), idx, t))
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        chosen = candidates[0][2]
+        chosen["status"] = "running"
+        chosen["claimed_by"] = worker_id
+        chosen["started_at"] = _utc_iso()
+        _write_queue(queue_path, doc)
+        return chosen
+
+
+def assign_task(queue_path, task_id, assignee):
+    """Assign a pending task to codex, hermes, or marcus."""
     with FileLock(queue_path):
         doc = _read_queue(queue_path)
         for t in doc["tasks"]:
-            if t.get("status") == "pending":
-                t["status"] = "running"
-                t["claimed_by"] = worker_id
-                t["started_at"] = _utc_iso()
+            if t.get("task_id") == task_id:
+                if t.get("status") not in ("pending", "assigned"):
+                    raise ValueError("Cannot assign task in status {0}".format(t.get("status")))
+                t["assigned_to"] = assignee
+                t["status"] = "assigned"
                 _write_queue(queue_path, doc)
                 return t
-        return None
+        raise KeyError("Task not found: {0}".format(task_id))
+
+
+def cancel_task(queue_path, task_id, reason="cancelled_by_operator"):
+    """Cancel a pending, assigned, or running task."""
+    with FileLock(queue_path):
+        doc = _read_queue(queue_path)
+        for t in doc["tasks"]:
+            if t.get("task_id") == task_id:
+                t["status"] = "cancelled"
+                t["completed_at"] = _utc_iso()
+                t["reject_reason"] = reason
+                _write_queue(queue_path, doc)
+                return t
+        raise KeyError("Task not found: {0}".format(task_id))
+
+
+def reject_task(queue_path, task_id, reason="rejected_by_policy"):
+    """Mark a task as rejected with an explicit reason."""
+    with FileLock(queue_path):
+        doc = _read_queue(queue_path)
+        for t in doc["tasks"]:
+            if t.get("task_id") == task_id:
+                t["status"] = "rejected"
+                t["completed_at"] = _utc_iso()
+                t["reject_reason"] = reason
+                _write_queue(queue_path, doc)
+                return t
+        raise KeyError("Task not found: {0}".format(task_id))
 
 
 def complete_task(queue_path, task_id, status, exit_code, stdout_tail="", stderr_tail=""):
-    """Atomically mark a claimed task as succeeded or failed."""
+    """Atomically mark a claimed task as completed/succeeded or failed."""
     with FileLock(queue_path):
         doc = _read_queue(queue_path)
         for t in doc["tasks"]:
@@ -251,19 +402,45 @@ def complete_task(queue_path, task_id, status, exit_code, stdout_tail="", stderr
         raise KeyError("Task not found: {0}".format(task_id))
 
 
-def execute_task(task, permissions_path="agents/hermes/permissions.yaml", timeout=60, repo_root=ROOT):
+def retry_or_fail_task(queue_path, task_id, exit_code, stdout_tail="", stderr_tail=""):
+    """Retry task if retry_count < max_retries, otherwise mark failed."""
+    with FileLock(queue_path):
+        doc = _read_queue(queue_path)
+        for t in doc["tasks"]:
+            if t.get("task_id") == task_id:
+                rc_num = int(t.get("retry_count", 0))
+                max_r = int(t.get("max_retries", 0))
+                if rc_num < max_r:
+                    t["retry_count"] = rc_num + 1
+                    t["status"] = "pending"
+                    t["exit_code"] = int(exit_code)
+                    t["stderr_tail"] = (stderr_tail or "")[-1000:]
+                    _write_queue(queue_path, doc)
+                    return t
+                t["status"] = "failed"
+                t["completed_at"] = _utc_iso()
+                t["exit_code"] = int(exit_code)
+                t["stdout_tail"] = (stdout_tail or "")[-1000:]
+                t["stderr_tail"] = (stderr_tail or "")[-1000:]
+                _write_queue(queue_path, doc)
+                return t
+        raise KeyError("Task not found: {0}".format(task_id))
+
+
+def execute_task(task, permissions_path="agents/hermes/permissions.yaml", timeout=None, repo_root=ROOT):
     """Execute an allowlisted task in a subprocess under policy verification."""
     perms = load_permissions(permissions_path)
     validate_task_policy(task["task_type"], perms)
     base_cmd = list(TASK_ALLOWLIST[task["task_type"]])
     script_path = os.path.join(repo_root, base_cmd[0])
     cmd = [sys.executable, script_path] + base_cmd[1:] + list(task.get("args") or [])
+    effective_timeout = timeout if timeout is not None else int(task.get("timeout_seconds", 60))
     proc = subprocess.run(
         cmd,
         cwd=repo_root,
         capture_output=True,
         text=True,
-        timeout=timeout,
+        timeout=effective_timeout,
     )
     return proc.returncode, proc.stdout, proc.stderr
 
@@ -272,16 +449,37 @@ def run_next_task(
     queue_path="trader/state/tasks.json",
     worker_id="codex",
     permissions_path="agents/hermes/permissions.yaml",
-    timeout=60,
+    timeout=None,
     repo_root=ROOT,
+    match_assignee=False,
 ):
-    """Claim, policy-check, execute, and record the next pending task."""
-    task = claim_next_task(queue_path, worker_id=worker_id)
+    """Claim, policy-check, execute, and record the next pending/assigned task."""
+    task = claim_next_task(queue_path, worker_id=worker_id, match_assignee=match_assignee)
     if task is None:
         return None
     try:
         rc, out, err = execute_task(task, permissions_path=permissions_path, timeout=timeout, repo_root=repo_root)
-        status = "succeeded" if rc == 0 else "failed"
-        return complete_task(queue_path, task["task_id"], status, rc, out, err)
+        if rc == 0:
+            return complete_task(queue_path, task["task_id"], "succeeded", rc, out, err)
+        return retry_or_fail_task(queue_path, task["task_id"], rc, out, err)
     except Exception as exc:
-        return complete_task(queue_path, task["task_id"], "failed", 1, "", str(exc))
+        return retry_or_fail_task(queue_path, task["task_id"], 1, "", str(exc))
+
+
+def reconcile_queue(queue_path="trader/state/tasks.json"):
+    """Summarize task outcomes by status and agent without overriding outputs."""
+    with FileLock(queue_path):
+        doc = _read_queue(queue_path)
+    counts = {}
+    by_agent = {}
+    for t in doc["tasks"]:
+        st = t.get("status", "unknown")
+        counts[st] = counts.get(st, 0) + 1
+        ag = t.get("assigned_to", "unassigned")
+        by_agent.setdefault(ag, {"total": 0, "succeeded": 0, "failed": 0})
+        by_agent[ag]["total"] += 1
+        if st in ("succeeded", "completed"):
+            by_agent[ag]["succeeded"] += 1
+        elif st in ("failed", "rejected"):
+            by_agent[ag]["failed"] += 1
+    return {"total": len(doc["tasks"]), "by_status": counts, "by_agent": by_agent}
