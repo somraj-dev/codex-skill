@@ -54,6 +54,10 @@ Somraj Codex Trading Skills is a **zero-pip-dependency, Python 3.8+ standard-lib
 | `/journal performance` | `python trader-journal/journal.py performance --market all` |
 | `/risk stress-test` | `python trader-portfolio/portfolio.py stress-test` |
 
+### MARCUS Phase 9.2 Capabilities
+
+Phase 9.2 adds persistent research memory (`/memory`), 9-agent DAG orchestration (`/agents`, `/tasks`, `/research`), a read-only NSE MCP connector (`/nse`), continuous market monitoring (`/monitor`, `/alerts`), OOS strategy discovery (`/discover`, `/strategies`, `/experiments`), portfolio risk intelligence (`/portfolio`, `/risk report`), research-to-paper pipeline, and observability (`/health`, `/diagnostics`, `/logs`). See [MARCUS_PHASE9_2_OPERATIONS_GUIDE.md](docs/MARCUS_PHASE9_2_OPERATIONS_GUIDE.md).
+
 ---
 
 ## 2. Codex CLI Installation

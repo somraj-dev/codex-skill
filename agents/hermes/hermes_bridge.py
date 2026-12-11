@@ -18,38 +18,30 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import bus  # noqa: E402
+import integrations  # noqa: E402
 
 
 def find_hermes_binary():
     """Locate the native Hermes CLI executable on Windows."""
-    found = shutil.which("hermes")
-    if found:
-        return found
-    local_app = os.environ.get("LOCALAPPDATA", "")
-    candidates = [
-        os.path.join(local_app, "hermes", "hermes-agent", ".venv", "Scripts", "hermes.exe"),
-        os.path.join(local_app, "hermes", "bin", "hermes.exe"),
-        os.path.join(os.path.expanduser("~"), ".local", "bin", "hermes.exe"),
-    ]
-    for c in candidates:
-        if c and os.path.isfile(c):
-            return c
-    return None
+    return integrations.find_hermes_binary()
+
+
+def hermes_status(timeout=15, runner_fn=None):
+    """Return truthful Hermes integration state."""
+    return integrations.probe_hermes_status(timeout=timeout, runner_fn=runner_fn)
 
 
 def hermes_health():
     """Run non-destructive Hermes CLI health checks (--version, doctor)."""
-    exe = find_hermes_binary()
-    if not exe:
-        return {"installed": False, "executable": None, "version": None, "doctor_ok": False}
-    ver_proc = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20)
-    doc_proc = subprocess.run([exe, "doctor"], capture_output=True, text=True, timeout=30)
+    st = hermes_status()
     return {
-        "installed": True,
-        "executable": exe,
-        "version": (ver_proc.stdout or ver_proc.stderr or "").strip(),
-        "doctor_exit_code": doc_proc.returncode,
-        "doctor_ok": doc_proc.returncode == 0,
+        "installed": st["installed"],
+        "executable": st["executable"],
+        "version": st["version"],
+        "doctor_exit_code": 0 if st.get("doctor_ok") else 1,
+        "doctor_ok": bool(st.get("doctor_ok")),
+        "state": st["state"],
+        "error": st.get("error"),
     }
 
 

@@ -1,0 +1,7 @@
+# MARCUS PHASE 6A — STAGE 3 KNOWN LIMITATIONS
+
+1. **Deterministic Rule-Based Intent Classification:** `cli/intent_classifier.py` uses deterministic pattern/keyword rules and regex entity extraction rather than a live LLM; novel phrasings outside covered patterns return `CLARIFICATION_REQUIRED` rather than guessing.
+2. **Offline/Local Data Scope for NL Asset Analysis:** `cli/agent_orchestrator.py` loads local/offline fixtures (`_find_offline_fixture` or `offline_map`) and returns `DATA_UNAVAILABLE` rather than making unrequested live network calls or inventing prices.
+3. **External CLI Probing Latency:** `probe_external_models()` invokes `integrations.probe_codex_status()` and `probe_hermes_status()` with subprocess timeouts, which can take ~30–40s when external CLIs are queried.
+4. **Remaining `WIRE_PENDING` / `UNAVAILABLE` Commands:** Commands not in Stage 3 scope (`/quote`, `/chart`, `/scanner`, `/news`, `/events`, `/sector`, `/breadth`, `/montecarlo`, `/allocation`, `/drawdown`, `/attribution`, `/factor`, `/cancel`, `/exposure`, `/logs`, `/debug`, `/test`, `/cost`, `/diff`, `/init`, `/settings`, `/approvals`, `/version`, `/explain`, `/analyze`, `/review`, `/critic`, `/volatility`, `/correlation`) remain `WIRE_PENDING` in `CommandRegistry`, while `/liquidity` and `/alpha` remain `UNAVAILABLE`.
+5. **Direct `argparse` Subcommands:** Stage 3 handlers are wired into `marcus.py::handle_shell_line` and `cli/query_router.py`; dedicated top-level `argparse` subparsers for `/ask` and `/plan` are not yet added.
