@@ -143,7 +143,7 @@ class HermesSupervisor(object):
             )
         return self._orchestrator
 
-    def run_multi_agent_research(self, objective, symbols=None, market="us", strategy="momentum_breakout", offline_bars_map=None, agent_overrides=None):
+    def run_multi_agent_research(self, objective, symbols=None, market="us", strategy="momentum_breakout", offline_bars_map=None, agent_overrides=None, priority=5, max_retries=1, resume_task_id=None):
         ok, err = self.check_permissions(["read_market_data", "run_quant_research", "run_backtests"])
         if not ok:
             return {"ok": False, "status": "BLOCKED", "error": err}
@@ -155,9 +155,21 @@ class HermesSupervisor(object):
             strategy=strategy,
             offline_bars_map=offline_bars_map,
             agent_overrides=agent_overrides,
+            priority=priority,
+            max_retries=max_retries,
+            resume_task_id=resume_task_id,
         )
         res["ok"] = True
         return res
+
+    def cancel_research_task(self, task_id, reason="Cancelled by user"):
+        return self.get_orchestrator().cancel_task(task_id, reason=reason)
+
+    def get_research_task(self, task_id):
+        return self.get_orchestrator().get_task(task_id)
+
+    def list_research_tasks(self, limit=20):
+        return self.get_orchestrator().list_tasks(limit=limit)
 
     def check_permissions(self, required_perms=None):
         """Fail-closed permissions check against permissions.yaml."""

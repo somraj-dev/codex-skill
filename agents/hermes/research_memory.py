@@ -209,11 +209,11 @@ class ResearchMemoryStore(object):
         idx = ResearchIndex(doc["records"])
         return idx.find_overlaps(objective, symbols=symbols, strategies=strategies, threshold=threshold)
 
-    def search(self, query=None, symbol=None, strategy=None, sector=None, event=None, record_type=None, status=None, epistemic_label=None, include_expired=False, limit=10):
+    def search(self, query=None, symbol=None, strategy=None, sector=None, event=None, record_type=None, status=None, epistemic_label=None, since=None, until=None, include_expired=False, limit=10):
         with bus.FileLock(self.path):
             doc = self._load_unlocked()
         idx = ResearchIndex(doc["records"])
-        return retrieve_records(
+        hits = retrieve_records(
             idx,
             query=query,
             symbol=symbol,
@@ -224,8 +224,19 @@ class ResearchMemoryStore(object):
             status=status,
             epistemic_label=epistemic_label,
             include_expired=include_expired,
-            limit=limit,
+            limit=max(100, int(limit)),
         )
+        if since or until:
+            filtered = []
+            for h in hits:
+                ts = str(h["record"].get("updated_at") or "")
+                if since and ts < str(since):
+                    continue
+                if until and ts > str(until):
+                    continue
+                filtered.append(h)
+            hits = filtered
+        return hits[:max(1, int(limit))]
 
     def recent(self, limit=10, include_expired=False):
         return self.search(limit=limit, include_expired=include_expired)

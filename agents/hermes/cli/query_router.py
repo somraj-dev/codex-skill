@@ -260,6 +260,14 @@ def route_query(
         txt = format_help(cmd_reg, pal=pal)
         return {"ok": True, "status": "EXECUTED", "classification": cls, "output": txt}
 
+    # 6.5 Phase 10 integrated NL workflows (when no explicit offline_map overrides legacy stage3 tests)
+    if offline_map is None:
+        from cli import phase9_2_handlers as p92
+        routed10 = p92.route_phase9_2_nl(text, base_dir=base_dir, permissions_path=permissions_path)
+        if routed10 is not None:
+            payload, txt = routed10
+            return {"ok": True, "status": "EXECUTED_PHASE10_NL", "classification": cls, "data": payload, "output": txt}
+
     # 7. Multi-agent workflow execution
     res = orch.run_workflow(
         cls["proposed_workflow"],

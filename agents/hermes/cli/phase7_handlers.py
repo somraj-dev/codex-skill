@@ -65,7 +65,7 @@ def handle_phase7_command(cmd, args, sess, base_dir="trader", permissions_path="
     c = str(cmd or "").lower()
     tokens = list(args or [])
 
-    if c in ("/memory", "/nse", "/monitor", "/alerts", "/discover", "/experiments", "/intelligence", "/diagnostics"):
+    if c in ("/memory", "/nse", "/monitor", "/alerts", "/discover", "/experiments", "/intelligence", "/diagnostics", "/research", "/agents", "/tasks", "/data", "/strategies", "/portfolio", "/risk", "/health", "/logs"):
         from cli import phase9_2_handlers as p92
         res92 = p92.handle_phase9_2_command(c, tokens, sess=sess, base_dir=base_dir, permissions_path=permissions_path, pal=pal)
         if res92 is not None:
@@ -124,6 +124,8 @@ def handle_phase7_command(cmd, args, sess, base_dir="trader", permissions_path="
         mkt_reg = market_data.ProviderRegistry(base_dir=base_dir)
         if c == "/market":
             mkt_arg = tokens[0].lower() if tokens and not tokens[0].startswith("--") else "india"
+            if mkt_arg in ("hours", "overview"):
+                mkt_arg = "india"
             if "--offline" in tokens:
                 px_doc = _read_json(os.path.join(base_dir, "prices.json"), {})
                 raw_px = px_doc.get("prices") if isinstance(px_doc.get("prices"), dict) else (px_doc or {})

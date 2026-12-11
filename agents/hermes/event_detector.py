@@ -8,9 +8,12 @@ shifts from verified market bars/quotes. Never fabricates events.
 """
 
 import math
+import uuid
 from datetime import datetime, timezone
 
 UTC = timezone.utc
+
+SEVERITY_LEVELS = ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 DEFAULT_THRESHOLDS = {
     "volume_spike_ratio": 2.0,
@@ -142,7 +145,7 @@ def detect_bar_events(symbol, bars, thresholds=None, provider="unknown", data_st
                 events.append({
                     "event_type": "VOLATILITY_CONTRACTION",
                     "symbol": symbol,
-                    "severity": "INFO",
+                    "severity": "LOW",
                     "metric": round(v_ratio, 2),
                     "threshold": cfg["vol_contraction_ratio"],
                     "message": "{0} 5-bar volatility contracted to {1:.2f}x baseline".format(symbol, v_ratio),
@@ -150,6 +153,46 @@ def detect_bar_events(symbol, bars, thresholds=None, provider="unknown", data_st
                     "provider": provider,
                     "data_status": data_status,
                 })
+
+    # 5. 20-bar Breakout / Breakdown
+    if len(closes) >= 21 and last_close > 0:
+        prior_20_high = max(closes[-21:-1])
+        prior_20_low = min(closes[-21:-1])
+        if last_close > prior_20_high:
+            events.append({
+                "event_type": "BREAKOUT",
+                "symbol": symbol,
+                "severity": "MEDIUM",
+                "metric": round(last_close, 2),
+                "threshold": round(prior_20_high, 2),
+                "message": "{0} closed above 20-bar high ({1:.2f} > {2:.2f})".format(symbol, last_close, prior_20_high),
+                "recommended_action": "Run momentum & risk evaluation on {0}".format(symbol),
+                "timestamp": ts,
+                "provider": provider,
+                "data_status": data_status,
+            })
+        elif last_close < prior_20_low:
+            events.append({
+                "event_type": "BREAKDOWN",
+                "symbol": symbol,
+                "severity": "MEDIUM",
+                "metric": round(last_close, 2),
+                "threshold": round(prior_20_low, 2),
+                "message": "{0} closed below 20-bar low ({1:.2f} < {2:.2f})".format(symbol, last_close, prior_20_low),
+                "recommended_action": "Review downside risk exposure on {0}".format(symbol),
+                "timestamp": ts,
+                "provider": provider,
+                "data_status": data_status,
+            })
+
+    # Normalize Phase 10 fields on every detected event
+    for ev in events:
+        ev.setdefault("event_id", "EVT-{0}".format(uuid.uuid4().hex[:8].upper()))
+        ev.setdefault("evidence", {"metric": ev.get("metric"), "threshold": ev.get("threshold")})
+        ev.setdefault("confidence", 0.8 if ev.get("severity") in ("HIGH", "CRITICAL") else 0.65)
+        ev.setdefault("recommended_action", "Monitor or run /research on {0}".format(symbol))
+        if ev.get("severity") == "WARNING":
+            ev["severity"] = "MEDIUM"
 
     return events
 

@@ -55,6 +55,11 @@ def evaluate_strategy_candidate(
     oos_rets = [(eq_vals[i] - eq_vals[i - 1]) / eq_vals[i - 1] for i in range(1, len(eq_vals)) if eq_vals[i - 1] > 0]
     sortino = compute_sortino_ratio(oos_rets)
     bench_ret = compute_benchmark_return(bars) if bars else None
+    cagr_pct = None
+    if len(eq_vals) >= 2 and eq_vals[0] > 0:
+        years = max(len(eq_vals) / 252.0, 1.0 / 252.0)
+        cagr_pct = round(((eq_vals[-1] / eq_vals[0]) ** (1.0 / years) - 1.0) * 100.0, 4)
+    calmar = round(cagr_pct / float(oos_dd), 4) if (cagr_pct is not None and oos_dd and float(oos_dd) > 0) else None
 
     warnings = []
     rejection_reasons = []
@@ -86,8 +91,12 @@ def evaluate_strategy_candidate(
         "out_of_sample": {
             "sharpe_ratio": oos_sharpe,
             "sortino_ratio": sortino,
+            "cagr_pct": cagr_pct,
+            "calmar_ratio": calmar,
             "total_return_pct": oos_ret,
             "max_drawdown_pct": oos_dd,
+            "win_rate": oos_m.get("win_rate"),
+            "profit_factor": oos_m.get("profit_factor"),
             "trades": oos_trades,
             "benchmark_buy_hold_pct": bench_ret,
         },

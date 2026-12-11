@@ -6,6 +6,8 @@ Executes actual `trader-backtest/backtest.py`, `phase3_validation.py`, and
 `phase4_regime.py` engines with explicit IS/OOS split and cost/slippage models.
 """
 
+import hashlib
+import json
 import os
 import sys
 import uuid
@@ -84,6 +86,7 @@ def run_strategy_experiment(
             wf_res = {"verdict": "INSUFFICIENT_DATA", "error": str(exc)}
 
     eval_res = evaluate_strategy_candidate(is_bt, oos_bt, walkforward_res=wf_res, bars=oos_bars)
+    ds_hash = hashlib.sha256(json.dumps(bars, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
 
     return {
         "ok": True,
@@ -91,6 +94,14 @@ def run_strategy_experiment(
         "symbol": symbol,
         "market": market,
         "strategy": strategy_name,
+        "strategy_version": "1.0.0",
+        "engine_version": "trader-backtest",
+        "dataset_identity": {
+            "hash": ds_hash,
+            "start": bars[0].get("timestamp_local"),
+            "end": bars[-1].get("timestamp_local"),
+            "bars_total": len(bars),
+        },
         "params": p,
         "assumptions": cost_model,
         "bars_total": len(bars),

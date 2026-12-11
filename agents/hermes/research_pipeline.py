@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime, timezone
 
 import bus
+import market_data
 import paper_sim
 from portfolio_risk_intel import PortfolioRiskIntelligence
 from research_memory import ResearchMemoryStore
@@ -76,6 +77,14 @@ class ResearchToPaperPipeline(object):
         if not ok:
             return {"ok": False, "status": "BLOCKED", "error": err}
 
+        # Enforce data validation before strategy evaluation
+        data_validation = None
+        if offline_bars:
+            reg = market_data.ProviderRegistry(base_dir=self.base_dir)
+            data_validation = reg.validate_ohlcv_series(offline_bars, symbol)
+            if data_validation.get("validation_status") == "INVALID":
+                return {"ok": False, "status": "INVALID_DATA", "error": "Input bars failed OHLCV validation.", "data_validation": data_validation}
+
         bars_map = {symbol: offline_bars} if offline_bars else None
         task_doc = self.orchestrator.run_investigation(
             objective=objective,
@@ -103,6 +112,8 @@ class ResearchToPaperPipeline(object):
         paper_exp_id = "PEXP-{0}".format(uuid.uuid4().hex[:8].upper())
         exp_rec = {
             "paper_exp_id": paper_exp_id,
+            "order_id": "PORD-{0}".format(uuid.uuid4().hex[:8].upper()),
+            "client_order_id": "marcus-{0}".format(paper_exp_id.lower()),
             "research_task_id": task_doc["task_id"],
             "memory_record_id": task_doc.get("memory_record_id"),
             "objective": objective,
@@ -110,6 +121,12 @@ class ResearchToPaperPipeline(object):
             "market": market,
             "strategy": strategy,
             "status": "AWAITING_USER_APPROVAL",
+            "lifecycle_state": "AWAITING_APPROVAL",
+            "lifecycle_history": [
+                {"state": "PROPOSED", "timestamp": _utc_iso()},
+                {"state": "AWAITING_APPROVAL", "timestamp": _utc_iso()},
+            ],
+            "data_validation": data_validation,
             "report_paths": rep["paths"],
             "strategy_evaluation": strat_eval,
             "created_at": _utc_iso(),
@@ -163,6 +180,14 @@ class ResearchToPaperPipeline(object):
             return {"ok": False, "status": "RISK_BLOCKED", "error": str(exc)}
 
         target["status"] = "EXECUTED"
+        target["lifecycle_state"] = "FILLED" if (sim_res.get("filled_count") or sim_res.get("executed")) else "SUBMITTED"
+        target.setdefault("lifecycle_history", []).extend([
+            {"state": "APPROVED", "timestamp": _utc_iso(), "explicit_yes": True},
+            {"state": "RISK_CHECK", "timestamp": _utc_iso(), "verdict": "PASS"},
+            {"state": "SUBMITTED", "timestamp": _utc_iso()},
+            {"state": target["lifecycle_state"], "timestamp": _utc_iso()},
+        ])
+        target["approval_record"] = {"explicit_yes": True, "approved_at": _utc_iso()}
         target["paper_sim_result"] = sim_res
         target["executed_at"] = _utc_iso()
         self._save_experiment(target)

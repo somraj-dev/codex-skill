@@ -37,6 +37,20 @@ from research_models import utc_iso  # noqa: E402
 
 UTC = timezone.utc
 
+TASK_LIFECYCLE_STATES = (
+    "CREATED",
+    "PLANNING",
+    "RUNNING",
+    "VALIDATING",
+    "SYNTHESIZING",
+    "COMPLETED",
+    "FAILED",
+    "CANCELLED",
+    "WAITING_FOR_INPUT",
+    "WAITING_FOR_PROVIDER",
+    "PARTIALLY_COMPLETED",
+)
+
 SPECIALIST_AGENTS = {
     "market_intelligence_agent": {
         "name": "Market Intelligence Agent",
@@ -193,6 +207,7 @@ class ResearchOrchestrator(object):
         self.memory = ResearchMemoryStore(base_dir=base_dir)
         self._lock = threading.Lock()
         self._agent_status = {aid: "IDLE" for aid in SPECIALIST_AGENTS}
+        self._cancelled_tasks = set()
 
     def _record_handoff(self, from_agent, to_agent, objective, task_id, status, details=None):
         if self.handoff_fn:
@@ -234,6 +249,41 @@ class ResearchOrchestrator(object):
             if t.get("task_id") == task_id:
                 return t
         return None
+
+    def cancel_task(self, task_id, reason="Cancelled by user"):
+        with self._lock:
+            self._cancelled_tasks.add(task_id)
+        t = self.get_task(task_id)
+        if t is None:
+            return {"ok": False, "error": "Task not found: {0}".format(task_id)}
+        if t.get("status") in ("COMPLETED", "CANCELLED"):
+            return {"ok": False, "error": "Task {0} is already {1}".format(task_id, t.get("status"))}
+        t["status"] = "CANCELLED"
+        t["completed_at"] = utc_iso()
+        t.setdefault("errors", []).append(reason)
+        t.setdefault("execution_history", []).append({"status": "CANCELLED", "timestamp": utc_iso(), "note": reason})
+        self._save_task_record(t)
+        return {"ok": True, "task": t}
+
+    def _transition_task(self, task_doc, new_status, note=""):
+        task_doc["status"] = new_status
+        task_doc.setdefault("execution_history", []).append({
+            "status": new_status,
+            "timestamp": utc_iso(),
+            "note": note,
+        })
+        self._save_task_record(task_doc)
+
+    def _run_with_retries(self, agent_id, fn, timeout_s, max_retries=1):
+        attempts = 0
+        res = None
+        while attempts <= int(max_retries):
+            attempts += 1
+            res = self._run_with_timeout(agent_id, fn, timeout_s)
+            res["attempts"] = attempts
+            if res.get("status") not in ("FAILED", "TIMED_OUT"):
+                return res
+        return res
 
     def get_agent_statuses(self):
         with self._lock:
@@ -286,17 +336,47 @@ class ResearchOrchestrator(object):
         finally:
             ex.shutdown(wait=False)
 
-    def run_investigation(self, objective, symbols=None, market="us", strategy="momentum_breakout", offline_bars_map=None, agent_overrides=None):
-        """Run a full multi-agent DAG investigation and persist to research memory."""
-        task_id = "RT-{0}".format(uuid.uuid4().hex[:8].upper())
-        obj_str = str(objective or "Market research investigation").strip()
+    def run_investigation(self, objective, symbols=None, market="us", strategy="momentum_breakout", offline_bars_map=None, agent_overrides=None, priority=5, max_retries=1, resume_task_id=None):
+        """Run a full multi-agent DAG investigation with lifecycle checkpoints & recovery."""
+        existing = self.get_task(resume_task_id) if resume_task_id else None
+        task_id = existing["task_id"] if existing else "RT-{0}".format(uuid.uuid4().hex[:8].upper())
+        obj_str = str(objective or (existing or {}).get("objective") or "Market research investigation").strip()
         is_nse = ("nse" in obj_str.lower()) or ("india" in obj_str.lower()) or ("nifty" in obj_str.lower()) or (market == "nse")
         mkt = "nse" if is_nse else "us"
-        syms = [market_data.normalize_market_symbol(s) for s in (symbols or (["RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS"] if mkt == "nse" else ["SPY", "QQQ", "AAPL", "MSFT"]))]
+        syms = [market_data.normalize_market_symbol(s) for s in (symbols or (existing or {}).get("symbols") or (["RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS"] if mkt == "nse" else ["SPY", "QQQ", "AAPL", "MSFT"]))]
+
+        task_doc = existing or {
+            "task_id": task_id,
+            "user_objective": obj_str,
+            "normalized_objective": obj_str.lower(),
+            "objective": obj_str,
+            "priority": int(priority),
+            "market": mkt,
+            "symbols": syms,
+            "strategy": strategy,
+            "status": "CREATED",
+            "assigned_agents": sorted(SPECIALIST_AGENTS.keys()),
+            "dependencies": {
+                "stage1": ["market_intelligence_agent", "fundamental_research_agent", "technical_research_agent", "quantitative_research_agent", "statistical_arbitrage_agent"],
+                "stage2": ["risk_intelligence_agent", "portfolio_analyst_agent"],
+                "stage3": ["strategy_critic_agent"],
+                "stage4": ["research_synthesis_agent"],
+            },
+            "execution_history": [{"status": "CREATED", "timestamp": utc_iso(), "note": "Task initialized"}],
+            "checkpoints": {},
+            "errors": [],
+            "warnings": [],
+            "created_at": utc_iso(),
+            "completed_at": None,
+            "agent_results": {},
+            "conflicts": [],
+            "data_sources": [],
+        }
+        self._transition_task(task_doc, "PLANNING", "Selecting universe and market-data providers")
 
         # Collect market data upfront (shared verified input)
         bars_map = {}
-        data_sources = set()
+        data_sources = set(task_doc.get("data_sources") or [])
         if offline_bars_map:
             for s, b in offline_bars_map.items():
                 ns = market_data.normalize_market_symbol(s)
@@ -310,7 +390,10 @@ class ResearchOrchestrator(object):
                 if res.get("provider"):
                     data_sources.add(res["provider"])
 
-        agent_results = {}
+        task_doc["data_sources"] = sorted(data_sources)
+        self._transition_task(task_doc, "RUNNING", "Executing Stage 1 specialist agents concurrently")
+
+        agent_results = dict(task_doc.get("agent_results") or {})
         overrides = dict(agent_overrides or {})
 
         def _make_task(aid, default_fn):
@@ -485,13 +568,18 @@ class ResearchOrchestrator(object):
         }
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(stage1_jobs)) as pool:
-            futs = {
-                aid: pool.submit(self._run_with_timeout, aid, fn, SPECIALIST_AGENTS[aid]["timeout_seconds"])
-                for aid, fn in stage1_jobs.items()
-            }
+            futs = {}
+            for aid, fn in stage1_jobs.items():
+                if agent_results.get(aid, {}).get("status") == "COMPLETED" and aid not in overrides:
+                    continue
+                futs[aid] = pool.submit(self._run_with_retries, aid, fn, SPECIALIST_AGENTS[aid]["timeout_seconds"], max_retries)
             for aid, fut in futs.items():
                 agent_results[aid] = fut.result()
                 self._record_handoff("hermes_supervisor", aid, obj_str, task_id, agent_results[aid]["status"])
+        task_doc["agent_results"] = agent_results
+        task_doc["checkpoints"]["stage1"] = utc_iso()
+        if task_id in self._cancelled_tasks:
+            return self.cancel_task(task_id)["task"]
 
         # Stage 2: Risk Intelligence + Portfolio Analyst (depend on Stage 1)
         def _run_risk():
@@ -539,11 +627,13 @@ class ResearchOrchestrator(object):
             "risk_intelligence_agent": _make_task("risk_intelligence_agent", _run_risk),
             "portfolio_analyst_agent": _make_task("portfolio_analyst_agent", _run_portfolio),
         }
+        self._transition_task(task_doc, "VALIDATING", "Running risk, portfolio, and critic validation")
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            futs = {
-                aid: pool.submit(self._run_with_timeout, aid, fn, SPECIALIST_AGENTS[aid]["timeout_seconds"])
-                for aid, fn in stage2_jobs.items()
-            }
+            futs = {}
+            for aid, fn in stage2_jobs.items():
+                if agent_results.get(aid, {}).get("status") == "COMPLETED" and aid not in overrides:
+                    continue
+                futs[aid] = pool.submit(self._run_with_retries, aid, fn, SPECIALIST_AGENTS[aid]["timeout_seconds"], max_retries)
             for aid, fut in futs.items():
                 agent_results[aid] = fut.result()
                 self._record_handoff("hermes_supervisor", aid, obj_str, task_id, agent_results[aid]["status"])
@@ -605,31 +695,33 @@ class ResearchOrchestrator(object):
                 duration_ms=(time.time() - t0) * 1000,
             )
 
-        agent_results["research_synthesis_agent"] = self._run_with_timeout(
+        self._transition_task(task_doc, "SYNTHESIZING", "Synthesizing specialist findings and detecting conflicts")
+        agent_results["research_synthesis_agent"] = self._run_with_retries(
             "research_synthesis_agent",
             _make_task("research_synthesis_agent", _run_synthesis),
             SPECIALIST_AGENTS["research_synthesis_agent"]["timeout_seconds"],
+            max_retries,
         )
         self._record_handoff("hermes_supervisor", "research_synthesis_agent", obj_str, task_id, agent_results["research_synthesis_agent"]["status"])
 
-        task_doc = {
-            "task_id": task_id,
-            "objective": obj_str,
-            "market": mkt,
-            "symbols": syms,
-            "strategy": strategy,
-            "status": "COMPLETED",
-            "created_at": utc_iso(),
-            "agent_results": agent_results,
-            "conflicts": conflicts,
-            "data_sources": sorted(data_sources),
-        }
-        self._save_task_record(task_doc)
+        failed_agents = [a for a, r in agent_results.items() if r.get("status") in ("FAILED", "TIMED_OUT")]
+        unavail_agents = [a for a, r in agent_results.items() if r.get("status") == "UNAVAILABLE"]
+        final_status = "COMPLETED"
+        if failed_agents or unavail_agents:
+            # Mark PARTIALLY_COMPLETED if any non-critical agent failed/unavailable while synthesis succeeded
+            final_status = "PARTIALLY_COMPLETED" if agent_results["research_synthesis_agent"].get("status") == "COMPLETED" else "FAILED"
+
+        task_doc["agent_results"] = agent_results
+        task_doc["conflicts"] = conflicts
+        task_doc["errors"] = ["{0}: {1}".format(a, agent_results[a].get("error")) for a in failed_agents]
+        task_doc["warnings"] = ["{0}: {1}".format(a, agent_results[a].get("summary")) for a in unavail_agents]
+        task_doc["completed_at"] = utc_iso()
+        self._transition_task(task_doc, final_status, "Investigation finished with status {0}".format(final_status))
 
         mem_res = self.memory.create_record(
             objective=obj_str,
             record_type="investigation",
-            status="COMPLETED",
+            status="COMPLETED" if final_status in ("COMPLETED", "PARTIALLY_COMPLETED") else "FAILED",
             epistemic_label="MODEL-GENERATED",
             symbols=syms,
             strategies=[strategy],
@@ -642,4 +734,5 @@ class ResearchOrchestrator(object):
             provenance={"source": "research_orchestrator", "run_id": task_id, "provider": "local_engine"},
         )
         task_doc["memory_record_id"] = mem_res["record"]["record_id"]
+        self._save_task_record(task_doc)
         return task_doc

@@ -58,11 +58,12 @@ class AlertManager(object):
                 json.dump(cfg, fh, indent=2)
         return cfg
 
-    def record_events(self, events):
+    def record_events(self, events, cooldown_seconds=300):
         if not events:
             return []
         os.makedirs(os.path.dirname(self.alerts_path), exist_ok=True)
         added = []
+        now_dt = datetime.now(UTC)
         with bus.FileLock(self.alerts_path):
             existing = []
             if os.path.isfile(self.alerts_path):
@@ -73,16 +74,60 @@ class AlertManager(object):
                         existing = doc["alerts"]
                 except Exception:
                     existing = []
+
+            # Deduplicate by (event_type, symbol) within cooldown window
+            recent_keys = {}
+            for old in existing[-100:]:
+                k = (old.get("event_type"), old.get("symbol"))
+                rec_at = old.get("recorded_at")
+                if rec_at:
+                    try:
+                        dt = datetime.fromisoformat(str(rec_at).replace("Z", "+00:00"))
+                        recent_keys[k] = dt
+                    except Exception:
+                        pass
+
             for ev in events:
+                k = (ev.get("event_type"), ev.get("symbol"))
+                last_dt = recent_keys.get(k)
+                if last_dt and cooldown_seconds and (now_dt - last_dt).total_seconds() < float(cooldown_seconds):
+                    continue
                 item = dict(ev)
                 item.setdefault("alert_id", "ALT-{0}".format(uuid.uuid4().hex[:8].upper()))
+                item.setdefault("status", "OPEN")
                 item.setdefault("recorded_at", _utc_iso())
                 existing.append(item)
                 added.append(item)
+                recent_keys[k] = now_dt
             existing = existing[-200:]
             with open(self.alerts_path, "w", encoding="utf-8") as fh:
                 json.dump({"updated_at": _utc_iso(), "alerts": existing}, fh, indent=2)
         return added
+
+    def acknowledge_alert(self, alert_id):
+        return self._set_alert_status(alert_id, "ACKNOWLEDGED")
+
+    def resolve_alert(self, alert_id):
+        return self._set_alert_status(alert_id, "RESOLVED")
+
+    def _set_alert_status(self, alert_id, new_status):
+        if not os.path.isfile(self.alerts_path):
+            return {"ok": False, "error": "No alerts file"}
+        with bus.FileLock(self.alerts_path):
+            with open(self.alerts_path, "r", encoding="utf-8") as fh:
+                doc = json.load(fh)
+            found = None
+            for a in doc.get("alerts") or []:
+                if a.get("alert_id") == alert_id:
+                    a["status"] = new_status
+                    a["updated_at"] = _utc_iso()
+                    found = a
+                    break
+            if not found:
+                return {"ok": False, "error": "Alert not found: {0}".format(alert_id)}
+            with open(self.alerts_path, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh, indent=2)
+            return {"ok": True, "alert": found}
 
     def list_alerts(self, limit=20, severity=None):
         if not os.path.isfile(self.alerts_path):

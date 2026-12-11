@@ -63,6 +63,17 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
     # --- /agents ---
     if c == "/agents":
         orch = ResearchOrchestrator(base_dir=base_dir, permissions_path=permissions_path)
+        if sub == "show" and rest:
+            from research_orchestrator import SPECIALIST_AGENTS
+            aid = rest[0]
+            meta = SPECIALIST_AGENTS.get(aid)
+            if not meta:
+                return {"ok": False, "error": "not_found"}, "Agent '{0}' not found.".format(aid)
+            return meta, json.dumps(meta, indent=2)
+        if sub == "tasks":
+            tasks = orch.list_tasks(limit=15)
+            rows = [[t["task_id"], t["status"], t["market"], t["objective"][:45]] for t in tasks]
+            return {"tasks": tasks}, render_table(["TASK_ID", "STATUS", "MKT", "OBJECTIVE"], rows) if rows else "No agent tasks recorded."
         items = orch.get_agent_statuses()
         rows = [[a["agent_id"], a["status"], str(a["timeout_seconds"]) + "s", ", ".join(a["tools"])] for a in items]
         return {"agents": items}, render_table(["AGENT", "STATUS", "TIMEOUT", "TOOLS"], rows)
@@ -86,14 +97,26 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
             tasks = orch.list_tasks(limit=15)
             rows = [[t["task_id"], t["created_at"], t["status"], t["objective"][:50]] for t in tasks]
             return {"history": tasks}, render_table(["TASK_ID", "CREATED", "STATUS", "OBJECTIVE"], rows) if rows else "No research history."
-        if sub == "status" and rest:
+        if sub == "show" and rest:
             t = orch.get_task(rest[0])
             if not t:
                 return {"ok": False, "error": "not_found"}, "Research task '{0}' not found.".format(rest[0])
-            return t, render_kv_block("RESEARCH STATUS: " + rest[0], [("STATUS", t["status"]), ("MARKET", t["market"]), ("CONFLICTS", str(len(t.get("conflicts") or [])))])
+            return t, json.dumps(t, indent=2)[:2000]
+        if sub == "cancel" and rest:
+            res = orch.cancel_task(rest[0])
+            return res, "Cancelled task {0}.".format(rest[0]) if res.get("ok") else res.get("error", "Cancel failed.")
+        if sub == "status":
+            if rest:
+                t = orch.get_task(rest[0])
+                if not t:
+                    return {"ok": False, "error": "not_found"}, "Research task '{0}' not found.".format(rest[0])
+                return t, render_kv_block("RESEARCH STATUS: " + rest[0], [("STATUS", t["status"]), ("MARKET", t["market"]), ("CONFLICTS", str(len(t.get("conflicts") or [])))])
+            tasks = orch.list_tasks(limit=10)
+            rows = [[t["task_id"], t["status"], t["market"], t["objective"][:45]] for t in tasks]
+            return {"tasks": tasks}, render_table(["TASK_ID", "STATUS", "MKT", "OBJECTIVE"], rows) if rows else "No research tasks."
         obj = " ".join(tokens).strip()
         if not obj:
-            return {"error": "missing_objective"}, "Usage: /research <objective> | /research status <id> | /research history"
+            return {"error": "missing_objective"}, "Usage: /research <objective> | /research status [id] | /research show <id> | /research cancel <id> | /research history"
         # Defer flag-based Phase 3 /research --symbol to legacy handler if --symbol is passed
         if "--symbol" in tokens:
             return None
@@ -102,6 +125,7 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
         synth = (res.get("agent_results") or {}).get("research_synthesis_agent") or {}
         return res, render_kv_block("MULTI-AGENT RESEARCH", [
             ("TASK ID", res["task_id"]),
+            ("STATUS", res["status"]),
             ("MEMORY ID", res.get("memory_record_id", "")),
             ("MARKET", res["market"].upper()),
             ("SYMBOLS", ", ".join(res["symbols"])),
@@ -224,9 +248,33 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
             if not e:
                 return {"ok": False, "error": "not_found"}, "Experiment '{0}' not found.".format(rest[0])
             return e, json.dumps(e, indent=2)
+        if sub == "compare" and len(rest) >= 2:
+            cmp_res = reg.compare_experiments(rest[0], rest[1])
+            return cmp_res, json.dumps(cmp_res, indent=2)
         items = reg.list_experiments(limit=20)
         rows = [[e["experiment_id"], e["status"], e["symbol"], e["strategy"], str(e.get("regime", ""))] for e in items]
         return {"experiments": items}, render_table(["EXP_ID", "STATUS", "SYMBOL", "STRATEGY", "REGIME"], rows) if rows else "No experiments recorded yet."
+
+    # --- /data ---
+    if c == "/data":
+        import market_data
+        reg = market_data.ProviderRegistry(base_dir=base_dir)
+        if sub == "validate" and rest:
+            res = reg.get_ohlcv(rest[0], timeframe="1d", range_str="3mo")
+            if not res.get("ok"):
+                return res, "Cannot validate {0}: {1}".format(rest[0], res.get("error", "DISCONNECTED"))
+            val = reg.validate_ohlcv_series(res.get("bars") or [], rest[0])
+            return val, json.dumps({k: v for k, v in val.items() if k != "clean_bars"}, indent=2)
+        if sub == "history" and rest:
+            res = reg.get_ohlcv(rest[0], timeframe="1d", range_str="3mo")
+            return res, render_kv_block("DATA HISTORY: " + rest[0], [
+                ("OK", str(res.get("ok"))),
+                ("PROVIDER", str(res.get("provider"))),
+                ("STATUS", str(res.get("data_status"))),
+                ("BARS", str(len(res.get("bars") or []))),
+                ("REASON", str(res.get("selection_reason", ""))),
+            ])
+        return None
 
     # --- /portfolio & /risk ---
     if c == "/portfolio":
@@ -263,6 +311,12 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
     if c == "/intelligence":
         svc = MarketIntelligenceService(base_dir=base_dir)
         mem = ResearchMemoryStore(base_dir=base_dir)
+        if sub == "events":
+            res = svc.scan_events()
+            return res, json.dumps(res, indent=2)[:1500]
+        if sub == "alerts":
+            items = svc.alerts.list_alerts(limit=15)
+            return {"alerts": items}, json.dumps(items, indent=2)[:1500]
         st = {"market_intelligence": svc.get_status(), "memory": mem.stats()}
         return st, render_kv_block("MARCUS INTELLIGENCE STATUS", [
             ("MONITOR MODE", st["market_intelligence"]["monitor"]["mode"]),
@@ -295,16 +349,34 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
     return None
 
 
-def route_phase9_2_nl(text, base_dir="trader", permissions_path="agents/hermes/permissions.yaml"):
-    """Route Phase 9.2 natural-language requests to actual workflows."""
+def route_phase9_2_nl(text, base_dir="trader", permissions_path="agents/hermes/permissions.yaml", offline_bars_map=None):
+    """Route Phase 9.2 & Phase 10 natural-language requests to actual workflows."""
     q = str(text or "").strip().lower()
     if not q:
         return None
-    if ("indian market" in q or "nse" in q) and "research" in q:
-        return handle_phase9_2_command("/research", [text], base_dir=base_dir, permissions_path=permissions_path)
+    if ("indian" in q or "india" in q or "nse" in q) and ("research" in q or "momentum" in q or "opportunit" in q):
+        from hermes_supervisor import HermesSupervisor
+        sup = HermesSupervisor(base_dir=base_dir, permissions_path=permissions_path)
+        res = sup.run_multi_agent_research(
+            objective=text,
+            market="nse",
+            strategy="momentum_breakout",
+            offline_bars_map=offline_bars_map,
+        )
+        synth = (res.get("agent_results") or {}).get("research_synthesis_agent") or {}
+        txt = render_kv_block("PHASE 10 INDIAN MARKET RESEARCH", [
+            ("TASK ID", str(res.get("task_id"))),
+            ("STATUS", str(res.get("status"))),
+            ("MEMORY ID", str(res.get("memory_record_id", ""))),
+            ("SYMBOLS", ", ".join(res.get("symbols") or [])),
+            ("DATA SOURCES", ", ".join(res.get("data_sources") or [])),
+            ("SYNTHESIS", str(synth.get("summary", ""))),
+            ("PAPER PROPOSAL", "Prepared only upon explicit user approval (live_trading: false)"),
+        ])
+        return res, txt
     if "unusual activity" in q and ("nifty" in q or "nse" in q):
         svc = MarketIntelligenceService(base_dir=base_dir)
-        res = svc.scan_events(symbols=["^NSEI", "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS"])
+        res = svc.scan_events(symbols=["^NSEI", "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS"], offline_bars_map=offline_bars_map)
         return res, json.dumps(res, indent=2)[:1200]
     if "bank nifty" in q and "option" in q:
         return handle_phase9_2_command("/nse", ["option-chain", "BANKNIFTY"], base_dir=base_dir, permissions_path=permissions_path)
@@ -312,8 +384,12 @@ def route_phase9_2_nl(text, base_dir="trader", permissions_path="agents/hermes/p
         return handle_phase9_2_command("/nse", ["sectors"], base_dir=base_dir, permissions_path=permissions_path)
     if "pairs trading" in q and ("nse" in q or "india" in q):
         return handle_phase9_2_command("/research", [text], base_dir=base_dir, permissions_path=permissions_path)
-    if "paper portfolio" in q or "review my portfolio" in q:
+    if "paper portfolio" in q or "review my portfolio" in q or "show my paper portfolio" in q:
         return handle_phase9_2_command("/portfolio", [], base_dir=base_dir, permissions_path=permissions_path)
+    if "stress-test" in q or "stress test" in q:
+        return handle_phase9_2_command("/portfolio", ["stress"], base_dir=base_dir, permissions_path=permissions_path)
+    if "latest research" in q:
+        return handle_phase9_2_command("/memory", ["recent"], base_dir=base_dir, permissions_path=permissions_path)
     if "high-volatility" in q or ("strategies" in q and "regime" in q):
         return handle_phase9_2_command("/strategies", [], base_dir=base_dir, permissions_path=permissions_path)
     return None

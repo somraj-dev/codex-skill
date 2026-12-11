@@ -74,10 +74,11 @@ class TestMarcusPhase6AStage1(unittest.TestCase):
         p_empty = parse_input("   ", self.reg)
         self.assertEqual(p_empty.kind, "empty")
 
-        p_slash = parse_input('/market hours --tz "Asia/Kolkata"', self.reg)
+        # Phase 7+ intentionally evolved /market subcommands to global/india/us
+        p_slash = parse_input('/market india --tz "Asia/Kolkata"', self.reg)
         self.assertEqual(p_slash.kind, "slash")
         self.assertEqual(p_slash.command_spec.name, "/market")
-        self.assertEqual(p_slash.subcommand, "hours")
+        self.assertEqual(p_slash.subcommand, "india")
         self.assertEqual(p_slash.args, ["--tz", "Asia/Kolkata"])
 
         p_dir = parse_input("backtest --strategy sma_cross", self.reg, direct_cli_names=["backtest"])
@@ -128,7 +129,8 @@ class TestMarcusPhase6AStage1(unittest.TestCase):
             agents_provider=lambda: ["research_agent", "risk_agent"],
         )
         self.assertEqual(comp.complete("/str"), ["/strategies", "/strategy"])
-        self.assertEqual(comp.complete("/market "), ["hours", "overview"])
+        # Phase 7+ /market subcommands are global, india, us
+        self.assertEqual(comp.complete("/market "), ["global", "india", "us"])
         self.assertEqual(comp.complete("/skills "), ["info", "list", "run", "search", "status", "validate"])
         self.assertEqual(comp.complete("/skills run p"), ["portfolio-risk-analysis"])
         self.assertEqual(comp.complete("/agents info r"), ["research_agent", "risk_agent"])

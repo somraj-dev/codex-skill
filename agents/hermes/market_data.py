@@ -437,6 +437,46 @@ class ProviderRegistry(object):
             "angel_smartapi": CredentialedProviderStub("angel_smartapi", ["SMARTAPI_API_KEY", "SMARTAPI_CLIENT_CODE"], ("nse", "bse")),
         }
 
+    def select_provider(self, symbol, market=None):
+        """Deterministically select the best available provider and expose the reason."""
+        sym = normalize_market_symbol(symbol)
+        exch, mkt = infer_exchange_and_market(sym)
+        target_mkt = market or mkt
+        if target_mkt in ("nse", "bse"):
+            for pid in ("zerodha_kite", "angel_smartapi"):
+                prov = self.providers.get(pid)
+                if prov and hasattr(prov, "is_configured") and prov.is_configured():
+                    return pid, "Authenticated Indian broker provider '{0}' configured for {1}".format(pid, exch)
+            if os.environ.get("MARCUS_NSE_MCP_CMD", "").strip():
+                return "nse_mcp", "External authorized NSE MCP server configured for {0}".format(exch)
+            return "yahoo_finance", "Delayed public Yahoo Finance selected for {0} (credentialed broker/external MCP not configured)".format(exch)
+        if target_mkt == "us":
+            prov = self.providers.get("alpaca_data")
+            if prov and hasattr(prov, "is_configured") and prov.is_configured():
+                return "alpaca_data", "Authenticated Alpaca Data API configured for US equities"
+        return "yahoo_finance", "Delayed public Yahoo Finance selected for {0} ({1})".format(exch, target_mkt)
+
+    def validate_ohlcv_series(self, bars, symbol, interval="1d", outlier_pct=50.0):
+        """Validate OHLCV consistency, duplicates, ordering, and extreme price outliers."""
+        from nse_mcp_models import validate_bars_series
+        res = validate_bars_series(bars)
+        clean = res["clean_bars"]
+        outliers = []
+        for i in range(1, len(clean)):
+            c0 = float(clean[i - 1].get("close") or 0.0)
+            c1 = float(clean[i].get("close") or 0.0)
+            if c0 > 0 and c1 > 0:
+                pct = abs((c1 - c0) / c0) * 100.0
+                if pct >= float(outlier_pct):
+                    outliers.append({"index": i, "pct_jump": round(pct, 2), "timestamp": clean[i].get("timestamp") or clean[i].get("timestamp_local")})
+        res["outliers"] = outliers
+        res["outlier_count"] = len(outliers)
+        res["symbol"] = normalize_market_symbol(symbol)
+        res["interval"] = interval
+        if outliers and res["validation_status"] == "VALID":
+            res["validation_status"] = "WARNING"
+        return res
+
     def _load_cache(self):
         if not os.path.isfile(self.cache_path):
             return {"quotes": {}, "historical": {}}
@@ -492,10 +532,15 @@ class ProviderRegistry(object):
                 return q
 
         last_err = None
-        for pid in ("yahoo_finance",):
-            prov = self.providers[pid]
+        selected_pid, sel_reason = self.select_provider(sym)
+        try_order = [selected_pid] + [p for p in ("yahoo_finance",) if p != selected_pid]
+        for pid in try_order:
+            prov = self.providers.get(pid)
+            if not prov:
+                continue
             try:
                 q = prov.get_quote(sym)
+                q["selection_reason"] = sel_reason
                 cache = self._load_cache()
                 cache["quotes"][sym] = {"cached_epoch": now_ts, "data": q}
                 self._save_cache(cache)
@@ -534,10 +579,15 @@ class ProviderRegistry(object):
                 return d
 
         last_err = None
-        for pid in ("yahoo_finance",):
-            prov = self.providers[pid]
+        selected_pid, sel_reason = self.select_provider(sym)
+        try_order = [selected_pid] + [p for p in ("yahoo_finance",) if p != selected_pid]
+        for pid in try_order:
+            prov = self.providers.get(pid)
+            if not prov:
+                continue
             try:
                 res = prov.get_historical_data(sym, range_str=range_str, interval=timeframe)
+                res["selection_reason"] = sel_reason
                 cache = self._load_cache()
                 cache["historical"][cache_key] = {"cached_epoch": now_ts, "data": res}
                 self._save_cache(cache)

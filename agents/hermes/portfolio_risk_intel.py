@@ -7,6 +7,7 @@ paper portfolio holdings and trader/config.json risk limits.
 Never silently changes risk limits.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -143,10 +144,16 @@ class PortfolioRiskIntelligence(object):
             sec = p["sector"]
             by_sector[sec] = round(by_sector.get(sec, 0.0) + w * 100.0, 2)
         hhi = round(sum(w ** 2 for w in weights.values()), 4) if weights else 0.0
+        gross_usd = round(sum(abs(p["market_value"]) for p in ov["positions"]), 2)
+        net_usd = round(sum(p["market_value"] for p in ov["positions"]), 2)
         p4_res = p4_risk.analyze_portfolio_risk(weights=weights or {"CASH": 1.0}, weight_kind="target_weights")
         return {
             "ok": True,
             "equity": equity,
+            "gross_exposure_usd": gross_usd,
+            "net_exposure_usd": net_usd,
+            "gross_exposure_pct": round((gross_usd / equity) * 100.0, 2) if equity > 0 else 0.0,
+            "net_exposure_pct": round((net_usd / equity) * 100.0, 2) if equity > 0 else 0.0,
             "hhi_concentration": hhi,
             "by_sector_pct": by_sector,
             "weights": weights,
@@ -207,7 +214,9 @@ class PortfolioRiskIntelligence(object):
         }
 
     def risk_report(self, return_series=None):
-        cfg = _read_json(os.path.join(self.base_dir, "config.json"), {}) or {}
+        cfg_path = os.path.join(self.base_dir, "config.json")
+        cfg = _read_json(cfg_path, {}) or {}
+        cfg_hash = hashlib.sha256(json.dumps(cfg, sort_keys=True).encode("utf-8")).hexdigest()[:16]
         exp = self.exposure_analysis()
         stress = self.stress_analysis(return_series=return_series)
         breaches = []
@@ -219,6 +228,7 @@ class PortfolioRiskIntelligence(object):
             "ok": True,
             "exposure": exp,
             "stress": stress,
+            "config_sha256": cfg_hash,
             "config_limits": {
                 "max_loss_per_trade": cfg.get("max_loss_per_trade"),
                 "daily_loss_limit": cfg.get("daily_loss_limit"),

@@ -54,9 +54,9 @@ Somraj Codex Trading Skills is a **zero-pip-dependency, Python 3.8+ standard-lib
 | `/journal performance` | `python trader-journal/journal.py performance --market all` |
 | `/risk stress-test` | `python trader-portfolio/portfolio.py stress-test` |
 
-### MARCUS Phase 9.2 Capabilities
+### MARCUS Phase 9.2 & Phase 10 Capabilities
 
-Phase 9.2 adds persistent research memory (`/memory`), 9-agent DAG orchestration (`/agents`, `/tasks`, `/research`), a read-only NSE MCP connector (`/nse`), continuous market monitoring (`/monitor`, `/alerts`), OOS strategy discovery (`/discover`, `/strategies`, `/experiments`), portfolio risk intelligence (`/portfolio`, `/risk report`), research-to-paper pipeline, and observability (`/health`, `/diagnostics`, `/logs`). See [MARCUS_PHASE9_2_OPERATIONS_GUIDE.md](docs/MARCUS_PHASE9_2_OPERATIONS_GUIDE.md).
+Phase 9.2 & Phase 10 unify MARCUS into a persistent, multi-agent quantitative research and paper-trading terminal: persistent research memory (`/memory`), 9-agent DAG orchestration with lifecycle recovery (`/agents`, `/tasks`, `/research`), read-only NSE MCP connector (`/nse`), event-driven market monitoring (`/monitor`, `/alerts`), OOS strategy discovery & experiment comparison (`/discover`, `/strategies`, `/experiments`), portfolio risk intelligence (`/portfolio`, `/risk report`), research-to-paper pipeline, and observability (`/health`, `/diagnostics`, `/logs`). See [phase10_operations.md](docs/phase10_operations.md) and [phase10_acceptance_report.md](docs/phase10_acceptance_report.md).
 
 ---
 

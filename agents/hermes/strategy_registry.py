@@ -87,3 +87,19 @@ class StrategyRegistry(object):
             if e.get("experiment_id") == experiment_id:
                 return e
         return None
+
+    def compare_experiments(self, id1, id2):
+        e1 = self.get_experiment(id1)
+        e2 = self.get_experiment(id2)
+        if not e1 or not e2:
+            return {"ok": False, "error": "One or both experiments not found ({0}, {1})".format(id1, id2)}
+        oos1 = (e1.get("evaluation") or {}).get("out_of_sample") or {}
+        oos2 = (e2.get("evaluation") or {}).get("out_of_sample") or {}
+        return {
+            "ok": True,
+            "experiments": [id1, id2],
+            "comparison": {
+                id1: {"symbol": e1.get("symbol"), "strategy": e1.get("strategy"), "status": e1.get("status"), "oos_sharpe": oos1.get("sharpe_ratio"), "oos_return_pct": oos1.get("total_return_pct"), "max_dd_pct": oos1.get("max_drawdown_pct")},
+                id2: {"symbol": e2.get("symbol"), "strategy": e2.get("strategy"), "status": e2.get("status"), "oos_sharpe": oos2.get("sharpe_ratio"), "oos_return_pct": oos2.get("total_return_pct"), "max_dd_pct": oos2.get("max_drawdown_pct")},
+            },
+        }
