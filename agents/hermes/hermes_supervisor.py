@@ -126,6 +126,13 @@ class HermesSupervisor(object):
         self._lock = threading.Lock()
         self._research_memory = None
         self._orchestrator = None
+        self._task_registry = None
+
+    def get_task_registry(self):
+        if self._task_registry is None:
+            from task_lifecycle import PersistentTaskRegistry
+            self._task_registry = PersistentTaskRegistry(base_dir=self.base_dir)
+        return self._task_registry
 
     def get_research_memory(self):
         if self._research_memory is None:
@@ -143,7 +150,7 @@ class HermesSupervisor(object):
             )
         return self._orchestrator
 
-    def run_multi_agent_research(self, objective, symbols=None, market="us", strategy="momentum_breakout", offline_bars_map=None, agent_overrides=None, priority=5, max_retries=1, resume_task_id=None):
+    def run_multi_agent_research(self, objective, symbols=None, market="us", strategy="momentum_breakout", offline_bars_map=None, agent_overrides=None, priority=5, max_retries=1, resume_task_id=None, idempotency_key=None):
         ok, err = self.check_permissions(["read_market_data", "run_quant_research", "run_backtests"])
         if not ok:
             return {"ok": False, "status": "BLOCKED", "error": err}
@@ -158,18 +165,98 @@ class HermesSupervisor(object):
             priority=priority,
             max_retries=max_retries,
             resume_task_id=resume_task_id,
+            idempotency_key=idempotency_key,
         )
-        res["ok"] = True
+        res["ok"] = res.get("status") not in ("FAILED", "CANCELLED", "BLOCKED")
         return res
 
+    def submit_research_task(self, objective, symbols=None, market="us", strategy="momentum_breakout", idempotency_key=None, max_retries=1, execute=True, offline_bars_map=None):
+        ok, err = self.check_permissions(["read_market_data", "run_quant_research", "run_backtests"])
+        if not ok:
+            return {"ok": False, "status": "BLOCKED", "error": err}
+        if not execute:
+            rec, created = self.get_task_registry().create_task(
+                task_type="research.investigation",
+                operation=str(objective or ""),
+                idempotency_key=idempotency_key,
+                max_retries=max_retries,
+                metadata={"symbols": list(symbols or []), "market": market, "strategy": strategy},
+            )
+            if created and rec.get("status") == "CREATED":
+                rec = self.get_task_registry().transition(rec["task_id"], "QUEUED", step="queued", note="Queued without immediate execution")
+            return {"ok": True, "task": rec, "created": created, "executed": False}
+        return self.run_multi_agent_research(
+            objective=objective, symbols=symbols, market=market, strategy=strategy,
+            offline_bars_map=offline_bars_map, max_retries=max_retries, idempotency_key=idempotency_key,
+        )
+
     def cancel_research_task(self, task_id, reason="Cancelled by user"):
-        return self.get_orchestrator().cancel_task(task_id, reason=reason)
+        r1 = self.get_task_registry().request_cancel(task_id, reason=reason)
+        r2 = self.get_orchestrator().cancel_task(task_id, reason=reason)
+        return r1 if r1.get("ok") else r2
 
     def get_research_task(self, task_id):
-        return self.get_orchestrator().get_task(task_id)
+        return self.get_task_registry().get_task(task_id) or self.get_orchestrator().get_task(task_id)
 
-    def list_research_tasks(self, limit=20):
+    def get_task_history(self, task_id):
+        t = self.get_research_task(task_id)
+        if not t:
+            return None
+        return t.get("history") or t.get("execution_history") or []
+
+    def list_research_tasks(self, status=None, task_type=None, since=None, until=None, limit=20):
+        reg_tasks = self.get_task_registry().list_tasks(status=status, task_type=task_type, since=since, until=until, limit=limit)
+        if reg_tasks:
+            return reg_tasks
         return self.get_orchestrator().list_tasks(limit=limit)
+
+    def supervisor_status(self, runner_fn=None):
+        hc = self.health_check(runner_fn=runner_fn)
+        tasks = self.list_research_tasks(limit=100)
+        interrupted = self.get_task_registry().discover_interrupted_tasks()
+        by_status = {}
+        for t in tasks:
+            st = t.get("status", "UNKNOWN")
+            by_status[st] = by_status.get(st, 0) + 1
+        hc["tasks_total"] = len(tasks)
+        hc["tasks_by_status"] = by_status
+        hc["interrupted_count"] = len(interrupted)
+        return hc
+
+    def recover_interrupted_tasks(self, execute=False, offline_bars_map=None):
+        ok, err = self.check_permissions(["read_market_data"])
+        if not ok:
+            return {"ok": False, "status": "BLOCKED", "error": err}
+        reg = self.get_task_registry()
+        interrupted = reg.discover_interrupted_tasks()
+        recovered = []
+        marked_failed = []
+        for item in interrupted:
+            t = item["task"]
+            tid = t["task_id"]
+            if not item["recoverable"]:
+                reg.transition(
+                    tid, "FAILED", step="recovery",
+                    note="Unrecoverable: {0}".format(item["reason"]),
+                    error_class="CORRUPT_CHECKPOINT" if "corrupt" in item["reason"].lower() else "INTERRUPTED",
+                    failure_reason=item["reason"],
+                )
+                marked_failed.append({"task_id": tid, "reason": item["reason"]})
+            else:
+                if execute:
+                    meta = t.get("metadata") or {}
+                    res = self.run_multi_agent_research(
+                        objective=t.get("operation"),
+                        symbols=meta.get("symbols"),
+                        market=meta.get("market", "us"),
+                        strategy=meta.get("strategy", "momentum_breakout"),
+                        offline_bars_map=offline_bars_map,
+                        resume_task_id=tid,
+                    )
+                    recovered.append({"task_id": tid, "status": res.get("status"), "resumed": True})
+                else:
+                    recovered.append({"task_id": tid, "status": t.get("status"), "resumed": False, "ready_to_resume": True})
+        return {"ok": True, "discovered": len(interrupted), "recovered": recovered, "marked_failed": marked_failed}
 
     def check_permissions(self, required_perms=None):
         """Fail-closed permissions check against permissions.yaml."""

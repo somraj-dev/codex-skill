@@ -49,6 +49,7 @@ def build_structured_report(
             "label": (agent_results.get("market_intelligence_agent") or {}).get("epistemic_label", "UNVERIFIED"),
             "market": (task_doc or {}).get("market", "unknown"),
             "symbols": symbols,
+            "related_event_ids": (task_doc or {}).get("related_event_ids") or [],
             "findings": (agent_results.get("market_intelligence_agent") or {}).get("findings") or {},
         },
         "4_data_sources_and_freshness": {

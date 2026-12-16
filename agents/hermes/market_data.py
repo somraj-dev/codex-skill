@@ -456,26 +456,181 @@ class ProviderRegistry(object):
                 return "alpaca_data", "Authenticated Alpaca Data API configured for US equities"
         return "yahoo_finance", "Delayed public Yahoo Finance selected for {0} ({1})".format(exch, target_mkt)
 
+    def select_provider_for_request(self, request):
+        """Deterministic provider selection & controlled fallback policy for MarketDataRequest."""
+        sym = normalize_market_symbol(request["symbol"])
+        exch, mkt = infer_exchange_and_market(sym)
+        pref = request.get("preferred_provider")
+        allow_fb = bool(request.get("allow_fallback", True))
+        req_rt = bool(request.get("require_realtime", False)) or (not bool(request.get("accept_delayed", True)))
+
+        def _is_eligible(pid):
+            prov = self.providers.get(pid)
+            if prov is None:
+                return False, "Provider '{0}' not registered".format(pid)
+            if hasattr(prov, "is_configured") and not prov.is_configured():
+                return False, "Provider '{0}' is NOT_CONFIGURED (missing credentials)".format(pid)
+            if mkt not in getattr(prov, "supported_markets", ()) and exch.lower() not in getattr(prov, "supported_markets", ()):
+                return False, "Provider '{0}' does not support market '{1}'".format(pid, mkt)
+            if req_rt and getattr(prov, "data_status", "DELAYED") != "LIVE":
+                return False, "Provider '{0}' only supplies {1} data (real-time required)".format(pid, getattr(prov, "data_status", "DELAYED"))
+            return True, None
+
+        if pref:
+            ok_pref, err_pref = _is_eligible(pref)
+            if ok_pref:
+                fb = ["yahoo_finance"] if (allow_fb and pref != "yahoo_finance" and _is_eligible("yahoo_finance")[0]) else []
+                return pref, "Preferred provider '{0}' selected for {1}".format(pref, sym), fb
+            if not allow_fb:
+                return None, "Preferred provider '{0}' unavailable ({1}) and fallback disabled".format(pref, err_pref), []
+            # Controlled fallback
+            default_pid, default_reason = self.select_provider(sym, market=mkt)
+            ok_def, err_def = _is_eligible(default_pid)
+            if ok_def:
+                return default_pid, "Fallback from '{0}' ({1}) -> '{2}' ({3})".format(pref, err_pref, default_pid, default_reason), [default_pid]
+            return None, "Preferred provider '{0}' unavailable ({1}) and fallback '{2}' ineligible ({3})".format(pref, err_pref, default_pid, err_def), []
+
+        default_pid, default_reason = self.select_provider(sym, market=mkt)
+        ok_def, err_def = _is_eligible(default_pid)
+        if ok_def:
+            fb = ["yahoo_finance"] if (allow_fb and default_pid != "yahoo_finance" and _is_eligible("yahoo_finance")[0]) else []
+            return default_pid, default_reason, fb
+        return None, "No eligible provider for {0}: {1}".format(sym, err_def), []
+
     def validate_ohlcv_series(self, bars, symbol, interval="1d", outlier_pct=50.0):
-        """Validate OHLCV consistency, duplicates, ordering, and extreme price outliers."""
-        from nse_mcp_models import validate_bars_series
-        res = validate_bars_series(bars)
-        clean = res["clean_bars"]
-        outliers = []
-        for i in range(1, len(clean)):
-            c0 = float(clean[i - 1].get("close") or 0.0)
-            c1 = float(clean[i].get("close") or 0.0)
-            if c0 > 0 and c1 > 0:
-                pct = abs((c1 - c0) / c0) * 100.0
-                if pct >= float(outlier_pct):
-                    outliers.append({"index": i, "pct_jump": round(pct, 2), "timestamp": clean[i].get("timestamp") or clean[i].get("timestamp_local")})
-        res["outliers"] = outliers
-        res["outlier_count"] = len(outliers)
-        res["symbol"] = normalize_market_symbol(symbol)
-        res["interval"] = interval
-        if outliers and res["validation_status"] == "VALID":
-            res["validation_status"] = "WARNING"
-        return res
+        """Validate OHLCV consistency, duplicates, ordering, and extreme price outliers (preserving outliers)."""
+        from market_data_validation import validate_ohlcv_dataset
+        sym = normalize_market_symbol(symbol)
+        is_idx = infer_instrument_type(sym) == "INDEX"
+        return validate_ohlcv_dataset(bars, sym, interval=interval, outlier_pct=outlier_pct, is_index=is_idx)
+
+    def invalidate_cache(self, provider=None, symbol=None):
+        """Invalidate provider-isolated cache entries."""
+        cache = self._load_cache()
+        removed = 0
+        for bucket in ("quotes", "historical"):
+            items = cache.get(bucket) or {}
+            keep = {}
+            for k, v in items.items():
+                if provider and not str(k).startswith(str(provider) + ":"):
+                    keep[k] = v
+                    continue
+                if symbol and normalize_market_symbol(symbol) not in str(k):
+                    keep[k] = v
+                    continue
+                removed += 1
+            cache[bucket] = keep
+        self._save_cache(cache)
+        return {"removed": removed}
+
+    def fetch_market_data(self, request_or_symbol, allow_cache=False, now_dt=None):
+        """Execute full Stage 2 pipeline: Request -> Select -> Retrieve -> Validate -> Freshness -> Provenance -> Cache."""
+        from market_data_validation import (
+            build_market_data_request,
+            build_market_data_response,
+            evaluate_data_freshness,
+            validate_ohlcv_dataset,
+        )
+        req = dict(request_or_symbol) if isinstance(request_or_symbol, dict) else build_market_data_request(request_or_symbol)
+        sym = normalize_market_symbol(req["symbol"])
+        req["symbol"] = sym
+        exch, mkt = infer_exchange_and_market(sym)
+        req.setdefault("exchange", exch)
+        tf = req.get("timeframe", "1d")
+        rng = req.get("range_str", "6mo")
+        date_key = "{0}_{1}".format(req.get("start_date") or "", req.get("end_date") or "") if (req.get("start_date") or req.get("end_date")) else rng
+
+        pid, sel_reason, fb_chain = self.select_provider_for_request(req)
+        if pid is None:
+            return {
+                "ok": False,
+                "symbol": sym,
+                "exchange": exch,
+                "provider": "NONE",
+                "data_status": "DISCONNECTED",
+                "validation_status": "INVALID",
+                "freshness_status": "UNKNOWN",
+                "bars": [],
+                "error": sel_reason,
+                "selection_reason": sel_reason,
+            }
+
+        # Provider-isolated cache key
+        cache_key = "{0}:{1}:{2}:{3}:{4}".format(pid, sym, exch, tf, date_key)
+        now_ts = time.time()
+        if allow_cache:
+            cache = self._load_cache()
+            entry = (cache.get("historical") or {}).get(cache_key)
+            if entry and (now_ts - float(entry.get("cached_epoch", 0))) <= self.hist_ttl_seconds:
+                cached_resp = dict(entry["data"])
+                cached_resp["data_status"] = "CACHED"
+                cached_resp["freshness_status"] = "CACHED"
+                if isinstance(cached_resp.get("provenance"), dict):
+                    cached_resp["provenance"] = dict(cached_resp["provenance"])
+                    cached_resp["provenance"]["cache_status"] = "HIT"
+                return cached_resp
+
+        try_pids = [pid] + [p for p in fb_chain if p != pid]
+        last_err = None
+        for idx, cur_pid in enumerate(try_pids):
+            prov = self.providers.get(cur_pid)
+            if not prov:
+                continue
+            try:
+                raw_res = prov.get_historical_data(sym, range_str=rng, interval=tf)
+                bars = raw_res.get("bars") or []
+                val_res = validate_ohlcv_dataset(
+                    bars, sym, interval=tf,
+                    start_date=req.get("start_date"), end_date=req.get("end_date"),
+                    is_index=(infer_instrument_type(sym) == "INDEX"),
+                )
+                clean_bars = val_res["clean_bars"]
+                latest_ts = (clean_bars[-1].get("timestamp_utc") or clean_bars[-1].get("timestamp")) if clean_bars else None
+                raw_status = raw_res.get("data_status") or getattr(prov, "data_status", "DELAYED")
+                fresh_res = evaluate_data_freshness(
+                    latest_ts, mkt, data_status=raw_status,
+                    max_age_seconds=req.get("max_age_seconds"),
+                    is_market_open_fn=is_market_open,
+                    now_dt=now_dt,
+                )
+                is_official = bool(raw_res.get("is_official_nse", False)) if cur_pid == "nse_mcp" else False
+                prov_type = "internal_adapter" if (cur_pid == "nse_mcp" and not is_official) else "public_delayed_feed"
+                resp = build_market_data_response(
+                    request=req,
+                    bars=clean_bars,
+                    provider=cur_pid,
+                    provider_type=prov_type,
+                    data_status=raw_status,
+                    validation_result=val_res,
+                    freshness_result=fresh_res,
+                    selection_reason=sel_reason,
+                    fallback_used=(idx > 0 or "Fallback" in sel_reason),
+                    fallback_reason=last_err if idx > 0 else None,
+                    is_official_exchange=is_official,
+                    cached=False,
+                    retrieved_at=raw_res.get("retrieved_at"),
+                    transformations=["symbol_normalization", "ohlcv_validation", "utc_timestamp_normalization"],
+                )
+                iso_key = "{0}:{1}:{2}:{3}:{4}".format(cur_pid, sym, exch, tf, date_key)
+                cache = self._load_cache()
+                cache["historical"][iso_key] = {"cached_epoch": now_ts, "data": resp}
+                self._save_cache(cache)
+                return resp
+            except Exception as exc:
+                last_err = str(exc)
+
+        return {
+            "ok": False,
+            "symbol": sym,
+            "exchange": exch,
+            "provider": "NONE",
+            "data_status": "DISCONNECTED",
+            "validation_status": "INVALID",
+            "freshness_status": "UNKNOWN",
+            "bars": [],
+            "error": last_err or "All selected providers failed",
+            "selection_reason": sel_reason,
+        }
 
     def _load_cache(self):
         if not os.path.isfile(self.cache_path):

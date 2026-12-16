@@ -20,10 +20,33 @@ class TestPhase91Connectivity(unittest.TestCase):
         exe = integrations.find_hermes_binary()
         self.assertTrue(exe is None or os.path.isfile(exe))
         st = integrations.probe_hermes_status(repo_root=ROOT)
-        self.assertIn(st["state"], ("AVAILABLE", "CONNECTED", "NOT_CONFIGURED", "UNAVAILABLE"))
+        self.assertIn(st["state"], ("UNAUTHENTICATED", "AVAILABLE", "CONNECTED", "CONFIGURED", "NOT_CONFIGURED", "UNAVAILABLE"))
         # Must never claim connected=True if auth_configured is False
         if not st.get("auth_configured"):
             self.assertFalse(st["connected"])
+            self.assertNotEqual(st["state"], "CONNECTED")
+
+        # Verify distinct states via deterministic runner_fn without faking live connectivity
+        class _Proc(object):
+            def __init__(self, rc, out=""):
+                self.returncode = rc
+                self.stdout = out
+                self.stderr = ""
+
+        with mock.patch.object(integrations, "find_hermes_binary", return_value="hermes.exe"):
+            with mock.patch.object(integrations, "_check_hermes_auth", return_value=(False, None)):
+                st_unauth = integrations.probe_hermes_status(repo_root=ROOT, runner_fn=lambda cmd, **kw: _Proc(0, "Hermes v1.0"))
+                self.assertEqual(st_unauth["state"], "UNAUTHENTICATED")
+                self.assertFalse(st_unauth["connected"])
+
+            with mock.patch.object(integrations, "_check_hermes_auth", return_value=(True, "env:OPENAI_API_KEY")):
+                st_conn = integrations.probe_hermes_status(repo_root=ROOT, runner_fn=lambda cmd, **kw: _Proc(0, "OK"))
+                self.assertEqual(st_conn["state"], "CONNECTED")
+                self.assertTrue(st_conn["connected"])
+
+            st_fail = integrations.probe_hermes_status(repo_root=ROOT, runner_fn=lambda cmd, **kw: _Proc(1, "boom"))
+            self.assertEqual(st_fail["state"], "FAILED")
+            self.assertFalse(st_fail["connected"])
 
     def test_codex_binary_and_llm_probe(self):
         st = integrations.probe_codex_status(repo_root=ROOT)

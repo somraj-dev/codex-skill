@@ -80,15 +80,46 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
 
     # --- /tasks ---
     if c == "/tasks":
-        orch = ResearchOrchestrator(base_dir=base_dir, permissions_path=permissions_path)
+        from hermes_supervisor import HermesSupervisor
+        sup = HermesSupervisor(base_dir=base_dir, permissions_path=permissions_path)
         if sub == "show" and rest:
-            t = orch.get_task(rest[0])
+            t = sup.get_research_task(rest[0])
             if not t:
                 return {"ok": False, "error": "not_found"}, "Research task '{0}' not found.".format(rest[0])
             return t, json.dumps(t, indent=2)[:2000]
-        tasks = orch.list_tasks(limit=15)
-        rows = [[t["task_id"], t["status"], t["market"], ", ".join(t.get("symbols") or []), t["objective"][:40]] for t in tasks]
-        return {"tasks": tasks}, render_table(["TASK_ID", "STATUS", "MKT", "SYMBOLS", "OBJECTIVE"], rows) if rows else "No research tasks recorded yet."
+        if sub == "cancel" and rest:
+            res = sup.cancel_research_task(rest[0])
+            return res, "Cancelled task {0}.".format(rest[0]) if res.get("ok") else res.get("error", "Cancel failed.")
+        if sub == "history" and rest:
+            hist = sup.get_task_history(rest[0])
+            if hist is None:
+                return {"ok": False, "error": "not_found"}, "Task '{0}' not found.".format(rest[0])
+            rows = [[h.get("timestamp", ""), h.get("status", ""), h.get("step", ""), str(h.get("note", ""))[:45]] for h in hist]
+            return {"task_id": rest[0], "history": hist}, render_table(["TIMESTAMP", "STATUS", "STEP", "NOTE"], rows) if rows else "No history for {0}.".format(rest[0])
+        tasks = sup.list_research_tasks(limit=20)
+        rows = [[t.get("task_id", ""), t.get("status", ""), t.get("current_step", ""), str(t.get("operation") or t.get("objective") or "")[:40]] for t in tasks]
+        return {"tasks": tasks}, render_table(["TASK_ID", "STATUS", "STEP", "OBJECTIVE"], rows) if rows else "No supervisor tasks recorded yet."
+
+    # --- /supervisor ---
+    if c == "/supervisor":
+        from hermes_supervisor import HermesSupervisor
+        sup = HermesSupervisor(base_dir=base_dir, permissions_path=permissions_path)
+        if sub == "recover":
+            res = sup.recover_interrupted_tasks(execute=False)
+            return res, render_kv_block("SUPERVISOR RECOVERY", [
+                ("DISCOVERED INTERRUPTED", str(res.get("discovered", 0))),
+                ("READY TO RESUME", str(len(res.get("recovered") or []))),
+                ("MARKED FAILED", str(len(res.get("marked_failed") or []))),
+            ])
+        st = sup.supervisor_status()
+        return st, render_kv_block("HERMES SUPERVISOR STATUS", [
+            ("PERMISSIONS OK", str(st.get("permissions_ok"))),
+            ("HERMES", st.get("hermes", {}).get("state", "UNKNOWN")),
+            ("CODEX", st.get("codex", {}).get("state", "UNKNOWN")),
+            ("AGENTS AVAILABLE", "{0}/{1}".format(st.get("available_agents", 0), st.get("total_agents", 0))),
+            ("TASKS TOTAL", str(st.get("tasks_total", 0))),
+            ("INTERRUPTED", str(st.get("interrupted_count", 0))),
+        ])
 
     # --- /research ---
     if c == "/research":
@@ -195,7 +226,7 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
             return res, res.get("error") or json.dumps(res, indent=2)
         return {"usage": "/nse [status|indices|quote <SYM>|history <SYM>|sectors|instruments|providers|breadth|announcements|corporate-actions|fno|option-chain <SYM>]"}, "Usage: /nse [status|indices|quote <SYM>|history <SYM>|sectors|instruments|providers]"
 
-    # --- /monitor & /alerts ---
+    # --- /monitor, /alerts, /events ---
     if c == "/monitor":
         svc = MarketIntelligenceService(base_dir=base_dir)
         if sub == "start":
@@ -204,6 +235,22 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
         if sub == "stop":
             st = svc.monitor.stop()
             return st, "Market monitor stopped."
+        if sub == "pause":
+            st = svc.monitor.pause()
+            return st, "Market monitor paused."
+        if sub == "resume":
+            st = svc.monitor.resume()
+            return st, "Market monitor resumed."
+        if sub == "add" and rest:
+            res = svc.monitor.add_target(rest[0])
+            return res, "Target {0}: added={1} (targets={2})".format(res.get("symbol"), res.get("added"), res.get("symbols")) if res.get("ok") else res.get("error")
+        if sub == "remove" and rest:
+            res = svc.monitor.remove_target(rest[0])
+            return res, "Target {0}: removed={1} (targets={2})".format(res.get("symbol"), res.get("removed"), res.get("symbols"))
+        if sub == "history":
+            hist = svc.monitor.history(limit=25)
+            tbl = [[h.get("timestamp", ""), h.get("monitor_instance_id", ""), h.get("event", ""), str(h.get("ok", "")), str(h.get("events_recorded", 0))] for h in hist]
+            return {"history": hist}, render_table(["TIMESTAMP", "INSTANCE", "EVENT", "OK", "EVENTS"], tbl) if tbl else "No monitor execution history recorded yet."
         st = svc.monitor.status()
         return st, render_kv_block("MARKET MONITOR", [(k.upper(), str(v)) for k, v in st.items()])
 
@@ -212,9 +259,35 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
         if sub == "configure":
             cfg = am.get_config()
             return cfg, json.dumps(cfg, indent=2)
-        items = am.list_alerts(limit=15)
-        rows = [[a.get("alert_id", ""), a.get("severity", ""), a.get("event_type", ""), a.get("symbol", ""), a.get("message", "")[:45]] for a in items]
-        return {"alerts": items}, render_table(["ID", "SEV", "TYPE", "SYMBOL", "MESSAGE"], rows) if rows else "No market-intelligence alerts recorded."
+        if sub == "acknowledge" and rest:
+            res = am.acknowledge_alert(rest[0])
+            return res, "Acknowledged alert {0}.".format(rest[0]) if res.get("ok") else res.get("error", "Acknowledge failed")
+        if sub == "dismiss" and rest:
+            res = am.dismiss_alert(rest[0])
+            return res, "Dismissed alert {0}.".format(rest[0]) if res.get("ok") else res.get("error", "Dismiss failed")
+        if sub == "resolve" and rest:
+            res = am.resolve_alert(rest[0])
+            return res, "Resolved alert {0}.".format(rest[0]) if res.get("ok") else res.get("error", "Resolve failed")
+        st_f = tokens[tokens.index("--status") + 1] if "--status" in tokens and tokens.index("--status") + 1 < len(tokens) else None
+        sev_f = tokens[tokens.index("--severity") + 1] if "--severity" in tokens and tokens.index("--severity") + 1 < len(tokens) else None
+        sym_f = tokens[tokens.index("--symbol") + 1] if "--symbol" in tokens and tokens.index("--symbol") + 1 < len(tokens) else None
+        items = am.list_alerts(limit=20, severity=sev_f, status=st_f, symbol=sym_f)
+        rows = [[a.get("alert_id", ""), a.get("status", ""), a.get("severity", ""), a.get("event_type", ""), a.get("symbol", ""), str(a.get("message", ""))[:40]] for a in items]
+        return {"alerts": items}, render_table(["ID", "STATUS", "SEV", "TYPE", "SYMBOL", "MESSAGE"], rows) if rows else "No market-intelligence alerts recorded."
+
+    if c == "/events":
+        am = AlertManager(base_dir=base_dir)
+        if sub == "show" and rest:
+            ev = am.get_event(rest[0])
+            if not ev:
+                return {"ok": False, "error": "not_found"}, "Event '{0}' not found.".format(rest[0])
+            return ev, json.dumps(ev, indent=2)
+        st_f = tokens[tokens.index("--status") + 1] if "--status" in tokens and tokens.index("--status") + 1 < len(tokens) else None
+        sev_f = tokens[tokens.index("--severity") + 1] if "--severity" in tokens and tokens.index("--severity") + 1 < len(tokens) else None
+        sym_f = tokens[tokens.index("--symbol") + 1] if "--symbol" in tokens and tokens.index("--symbol") + 1 < len(tokens) else None
+        items = am.list_events(symbol=sym_f, severity=sev_f, status=st_f, limit=25)
+        rows = [[e.get("event_id", ""), e.get("symbol", ""), e.get("event_type", ""), e.get("severity", ""), e.get("confidence_level", ""), e.get("freshness", ""), str(e.get("detected_at", ""))[:19], e.get("status", "")] for e in items]
+        return {"events": items}, render_table(["EVENT ID", "SYMBOL", "TYPE", "SEV", "CONF", "FRESHNESS", "DETECTED", "STATUS"], rows) if rows else "No market events recorded."
 
     # --- /discover, /strategies, /experiments ---
     if c == "/discover":
@@ -235,25 +308,61 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
             if not s:
                 return {"ok": False, "error": "not_found"}, "Strategy '{0}' not found.".format(rest[0])
             return s, json.dumps(s, indent=2)
-        items = reg.list_strategies(limit=20)
-        if not items:
-            return None  # Let legacy /strategies leaderboard handle if Phase 9.2 store is empty
-        rows = [[s["strategy_id"], s["status"], s["symbol"], s["strategy_name"], s.get("epistemic_label", "")] for s in items]
-        return {"strategies": items}, render_table(["ID", "STATUS", "SYMBOL", "STRATEGY", "LABEL"], rows)
+        if sub == "validate" and rest:
+            from strategy_registry import validate_strategy_candidate
+            s = reg.get_strategy(rest[0])
+            if not s:
+                return {"ok": False, "error": "not_found"}, "Strategy '{0}' not found.".format(rest[0])
+            ok_v, reasons = validate_strategy_candidate(s)
+            return {"ok": ok_v, "strategy_id": rest[0], "reasons": reasons}, "VALID" if ok_v else "INVALID: {0}".format("; ".join(reasons))
+        if sub == "experiments" and rest:
+            exps = reg.list_experiments(strategy_id=rest[0])
+            rows = [[e["experiment_id"], e["status"], e["symbol"], str((e.get("dataset_identity") or {}).get("dataset_id", ""))] for e in exps]
+            return {"strategy_id": rest[0], "experiments": exps}, render_table(["EXP_ID", "STATUS", "SYMBOL", "DATASET"], rows) if rows else "No experiments for {0}.".format(rest[0])
+        if sub == "performance" and rest:
+            s = reg.get_strategy(rest[0])
+            if not s:
+                return {"ok": False, "error": "not_found"}, "Strategy '{0}' not found.".format(rest[0])
+            return s.get("evaluation") or {}, json.dumps(s.get("evaluation") or {}, indent=2)
+        if sub == "robustness" and rest:
+            s = reg.get_strategy(rest[0])
+            if not s:
+                return {"ok": False, "error": "not_found"}, "Strategy '{0}' not found.".format(rest[0])
+            return s.get("robustness") or {}, json.dumps(s.get("robustness") or {}, indent=2)
+        cat_f = tokens[tokens.index("--category") + 1] if "--category" in tokens and tokens.index("--category") + 1 < len(tokens) else None
+        st_f = tokens[tokens.index("--status") + 1] if "--status" in tokens and tokens.index("--status") + 1 < len(tokens) else None
+        items = reg.list_strategies(status=st_f, category=cat_f, limit=25)
+        if not items and not cat_f and not st_f:
+            return None  # Let legacy /strategies leaderboard handle if Phase 9.2/10 store is empty
+        rows = [[s["strategy_id"], s.get("category", ""), s["status"], s["symbol"], s["strategy_name"], s.get("version", "1.0.0")] for s in items]
+        return {"strategies": items}, render_table(["ID", "CATEGORY", "STATUS", "SYMBOL", "STRATEGY", "VER"], rows) if rows else "No matching strategies."
 
     if c == "/experiments":
         reg = StrategyRegistry(base_dir=base_dir)
-        if sub == "show" and rest:
+        if sub in ("show", "report") and rest:
             e = reg.get_experiment(rest[0])
             if not e:
                 return {"ok": False, "error": "not_found"}, "Experiment '{0}' not found.".format(rest[0])
-            return e, json.dumps(e, indent=2)
+            oos = (e.get("evaluation") or {}).get("out_of_sample") or {}
+            txt = render_kv_block("EXPERIMENT REPORT: " + e["experiment_id"], [
+                ("STRATEGY", "{0} v{1}".format(e.get("strategy"), e.get("strategy_version", "1.0.0"))),
+                ("DATASET ID", str((e.get("dataset_identity") or {}).get("dataset_id", ""))),
+                ("PROVIDER / FRESHNESS", "{0} / {1}".format(e.get("provider", ""), e.get("freshness", ""))),
+                ("TRADES (OOS)", str(oos.get("trades"))),
+                ("TOTAL RETURN %", str(oos.get("total_return_pct"))),
+                ("CAGR %", str(oos.get("cagr_pct"))),
+                ("MAX DRAWDOWN %", str(oos.get("max_drawdown_pct"))),
+                ("SHARPE / SORTINO", "{0} / {1}".format(oos.get("sharpe_ratio"), oos.get("sortino_ratio"))),
+                ("CALMAR", str(oos.get("calmar_ratio"))),
+                ("STATUS", str(e.get("status"))),
+            ])
+            return e, txt
         if sub == "compare" and len(rest) >= 2:
             cmp_res = reg.compare_experiments(rest[0], rest[1])
             return cmp_res, json.dumps(cmp_res, indent=2)
         items = reg.list_experiments(limit=20)
-        rows = [[e["experiment_id"], e["status"], e["symbol"], e["strategy"], str(e.get("regime", ""))] for e in items]
-        return {"experiments": items}, render_table(["EXP_ID", "STATUS", "SYMBOL", "STRATEGY", "REGIME"], rows) if rows else "No experiments recorded yet."
+        rows = [[e["experiment_id"], e["status"], e["symbol"], e["strategy"], str((e.get("dataset_identity") or {}).get("dataset_id", ""))] for e in items]
+        return {"experiments": items}, render_table(["EXP_ID", "STATUS", "SYMBOL", "STRATEGY", "DATASET"], rows) if rows else "No experiments recorded yet."
 
     # --- /data ---
     if c == "/data":
@@ -325,8 +434,29 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
             ("TRADING ENABLED", "False (paper_only)"),
         ])
 
-    # --- /health, /diagnostics, /logs ---
+    # --- /health, /diagnostics, /verify, /resilience, /safety, /readiness, /logs ---
     if c in ("/health", "/diagnostics"):
+        from observability import assess_system_health
+        full_flag = "--full" in args
+        verify_flag = "--verify" in args
+        if c == "/health" and full_flag:
+            sh = assess_system_health(base_dir=base_dir, permissions_path=permissions_path, live_probe=False, full=True)
+            rows = [(k.upper(), "{0} — {1}".format(v["status"], v["explanation"])) for k, v in sh["components"].items()]
+            rows.insert(0, ("OVERALL", sh["overall_status"]))
+            return sh, render_kv_block("MARCUS UNIFIED SYSTEM HEALTH (FULL)", rows)
+        if c == "/diagnostics" and verify_flag:
+            from verification_readiness import verify_all
+            sh = assess_system_health(base_dir=base_dir, permissions_path=permissions_path, live_probe=False, full=False)
+            ver = verify_all(base_dir=base_dir, persist=True)
+            payload = {"health": sh, "verification": ver}
+            return payload, render_kv_block("MARCUS DIAGNOSTICS + VERIFICATION", [
+                ("HEALTH", sh["overall_status"]),
+                ("VERIFICATION", ver["overall_status"]),
+                ("CHECKS", "{0} pass / {1} warn / {2} fail / {3} n/v".format(
+                    ver["summary"]["pass"], ver["summary"]["warn"], ver["summary"]["fail"], ver["summary"]["not_verifiable"]
+                )),
+                ("REPORT PATH", ver.get("report_path", "")),
+            ])
         hc = probe_all_health(base_dir=base_dir, permissions_path=permissions_path, live_probe=False)
         if sub in ("agents", "mcp", "providers", "memory", "engines"):
             section = hc.get(sub)
@@ -341,10 +471,179 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
             ("CODEX", hc["integrations"]["codex"].get("state", "UNKNOWN")),
         ])
 
+    if c == "/verify":
+        from verification_readiness import verify_all, verify_stage
+        stage_num = None
+        for idx, tok in enumerate(args):
+            if tok == "--stage" and idx + 1 < len(args):
+                try:
+                    stage_num = int(args[idx + 1])
+                except ValueError:
+                    return {"ok": False, "error": "Invalid stage"}, "Invalid --stage value: {0}".format(args[idx + 1])
+        if stage_num is not None:
+            res = verify_stage(stage_num, base_dir=base_dir)
+            tbl = [[chk["check_id"], chk["component"], chk["status"], chk["explanation"][:55]] for chk in res["checks"]]
+            return res, "STAGE {0} VERIFICATION: {1}\n{2}".format(
+                stage_num, res["status"], render_table(["CHECK ID", "COMPONENT", "STATUS", "EXPLANATION"], tbl)
+            )
+        res = verify_all(base_dir=base_dir, persist=True)
+        return res, render_kv_block("MARCUS INDEPENDENT VERIFICATION (STAGES 1-5)", [
+            ("OVERALL", res["overall_status"]),
+            ("PASS / WARN / FAIL / N/V", "{0} / {1} / {2} / {3}".format(
+                res["summary"]["pass"], res["summary"]["warn"], res["summary"]["fail"], res["summary"]["not_verifiable"]
+            )),
+            ("REPORT PATH", res.get("report_path", "")),
+        ])
+
+    if c == "/resilience":
+        from verification_readiness import run_resilience_diagnostics
+        res = run_resilience_diagnostics(base_dir=base_dir)
+        tbl = [[s["scenario"], "PASS" if s["passed"] else "FAIL", str(s.get("observed", ""))] for s in res["scenarios"]]
+        return res, "RESILIENCE DIAGNOSTICS: {0} ({1}/{2})\n{3}".format(
+            res["status"], res["passed"], res["total"], render_table(["SCENARIO", "RESULT", "OBSERVED"], tbl)
+        )
+
+    if c == "/safety":
+        from verification_readiness import audit_safety_invariants
+        res = audit_safety_invariants(permissions_path=permissions_path, base_dir=base_dir)
+        tbl = [[chk["check_id"], chk["status"], chk["explanation"][:55]] for chk in res["checks"]]
+        return res, "SAFETY INVARIANT AUDIT: {0}\n{1}".format(
+            res["status"], render_table(["CHECK ID", "STATUS", "EXPLANATION"], tbl)
+        )
+
+    if c == "/readiness":
+        from verification_readiness import assess_paper_readiness
+        res = assess_paper_readiness(base_dir=base_dir, permissions_path=permissions_path, live_probe=False, persist=True)
+        return res, render_kv_block("MARCUS PAPER-TRADING READINESS", [
+            ("OUTCOME", res["outcome"]),
+            ("SAFETY", res["safety_status"]),
+            ("HEALTH", res["health_status"]),
+            ("VERIFICATION", res["verification_status"]),
+            ("LIVE TRADING AUTHORIZED", str(res["live_trading_authorized"])),
+            ("AUTO PAPER ORDER AUTHORIZED", str(res["auto_paper_order_authorized"])),
+            ("BLOCKERS", str(len(res["blockers"]))),
+            ("WARNINGS", str(len(res["warnings"]))),
+            ("MISSING EVIDENCE", str(len(res["missing_evidence"]))),
+            ("REPORT PATH", res.get("report_path", "")),
+        ])
+
+    # --- /paper, /execution ---
+    if c == "/paper":
+        from paper_execution import PaperExecutionEngine
+        eng = PaperExecutionEngine(base_dir=base_dir, permissions_path=permissions_path)
+        ledger = eng._load_ledger()
+        if "--audit" in args:
+            rec = eng.reconcile_portfolio()
+            payload = {"reconciliation": rec, "order_events": ledger["order_events"][-20:], "approvals": ledger["approvals"][-10:]}
+            return payload, render_kv_block("PAPER EXECUTION AUDIT", [
+                ("RECONCILIATION", rec["status"]),
+                ("ISSUES", str(rec["issues_count"])),
+                ("ORDER EVENTS", str(len(ledger["order_events"]))),
+                ("APPROVALS", str(len(ledger["approvals"]))),
+                ("MODE", "PAPER_SIM_ONLY"),
+            ])
+        if sub == "orders":
+            st_filter = None
+            for idx, tok in enumerate(args):
+                if tok == "--status" and idx + 1 < len(args):
+                    st_filter = str(args[idx + 1]).upper()
+            orders = list(ledger["orders"].values())
+            if st_filter:
+                orders = [o for o in orders if str(o.get("status", "")).upper() == st_filter]
+            tbl = [[o["order_id"], o["symbol"], o["side"], str(o["qty"]), str(o["limit_price"]), o["status"], o["strategy_id"]] for o in orders[-25:]]
+            return {"orders": orders}, render_table(["ORDER ID", "SYMBOL", "SIDE", "QTY", "PRICE", "STATUS", "STRATEGY"], tbl) if tbl else "No paper orders found."
+        if sub == "order" and rest:
+            o = ledger["orders"].get(rest[0])
+            if not o:
+                return {"ok": False, "error": "not_found"}, "Paper order '{0}' not found.".format(rest[0])
+            return o, json.dumps(o, indent=2)
+        if sub == "fills":
+            fills = ledger["fills"]
+            tbl = [[f["fill_id"], f["order_id"], f["symbol"], f["side"], str(f["qty"]), str(f["exec_price"]), str(f["total_cost"])] for f in fills[-25:]]
+            return {"fills": fills}, render_table(["FILL ID", "ORDER ID", "SYMBOL", "SIDE", "QTY", "EXEC PX", "COST"], tbl) if tbl else "No paper fills recorded."
+        if sub == "positions":
+            pos = ledger["positions"]
+            tbl = [[s, str(p["qty"]), str(p["avg_cost"]), str(p["realized_pnl"]), p.get("market_segment", "")] for s, p in pos.items()]
+            return {"positions": pos}, render_table(["SYMBOL", "QTY", "AVG COST", "REALIZED PNL", "SEGMENT"], tbl) if tbl else "No open paper positions."
+        if sub == "costs":
+            costs = ledger["costs"]
+            return {"total_costs": ledger["total_costs"], "costs": costs}, render_kv_block("PAPER TRANSACTION COSTS", [
+                ("TOTAL ESTIMATED COSTS", str(ledger["total_costs"])),
+                ("COST RECORDS", str(len(costs))),
+            ])
+        if sub == "execution":
+            attr = eng.attribution_report()
+            return attr, render_kv_block("PAPER EXECUTION REPORT", [
+                ("EQUITY", str(attr["portfolio"]["equity"])),
+                ("REALIZED PNL", str(attr["portfolio"]["realized_pnl"])),
+                ("TOTAL COSTS", str(attr["portfolio"]["total_costs"])),
+                ("CLOSED TRADES", str(attr["portfolio"]["closed_trades"])),
+                ("WIN RATE", str(attr["portfolio"]["win_rate"])),
+                ("PROFIT FACTOR", str(attr["portfolio"]["profit_factor"])),
+            ])
+        summary = eng.portfolio_summary()
+        return summary, render_kv_block("PAPER PORTFOLIO SUMMARY", [(k.upper(), str(v)) for k, v in summary.items() if k != "positions"])
+
+    if c == "/execution":
+        from paper_execution import EXECUTION_PROFILES, PaperExecutionEngine
+        eng = PaperExecutionEngine(base_dir=base_dir, permissions_path=permissions_path)
+        if "--stress-test" in args or sub == "stress-test":
+            res = eng.run_execution_stress_test()
+            tbl = [[s["scenario"], str(s["slippage_bps"]), str(s["partial_fill_ratio"]), str(s["estimated_slippage_cost"]), str(s["estimated_txn_cost"]), str(s["total_friction"])] for s in res["scenarios"]]
+            return res, "EXECUTION STRESS TEST (SIMULATION ASSUMPTIONS)\n" + render_table(
+                ["SCENARIO", "SLIP BPS", "FILL RATIO", "SLIP COST", "TXN COST", "TOTAL FRICTION"], tbl
+            )
+        if "--profile" in args:
+            for idx, tok in enumerate(args):
+                if tok == "--profile" and idx + 1 < len(args):
+                    pname = args[idx + 1]
+                    prof = EXECUTION_PROFILES.get(pname)
+                    if not prof:
+                        return {"ok": False, "error": "unknown_profile"}, "Unknown execution profile: {0}".format(pname)
+                    return prof, json.dumps(prof, indent=2)
+        tbl = [[k, str(v["slippage_bps"]), str(v["spread_bps"]), str(v["partial_fill_ratio"]), str(v["latency_ms"])] for k, v in EXECUTION_PROFILES.items()]
+        return {"profiles": EXECUTION_PROFILES}, render_table(["PROFILE", "SLIP BPS", "SPREAD BPS", "FILL RATIO", "LATENCY MS"], tbl)
+
     if c == "/logs":
         rows = logger.recent_logs(limit=20)
         tbl = [[r["timestamp"], r["component"], r["status"], r["event"][:45]] for r in rows]
         return {"logs": rows}, render_table(["TIMESTAMP", "COMPONENT", "STATUS", "EVENT"], tbl) if tbl else "No Phase 9.2 logs recorded yet."
+
+    # --- /pipeline ---
+    if c == "/pipeline":
+        from research_pipeline import ResearchToBacktestPipeline
+        pipe = ResearchToBacktestPipeline(base_dir=base_dir, permissions_path=permissions_path)
+        if sub == "cancel" and rest:
+            res = pipe.cancel_pipeline(rest[0])
+            return res, "Cancelled pipeline {0}.".format(rest[0]) if res.get("ok") else res.get("error", "Cancel failed.")
+        if sub in ("show", "report") and rest:
+            p = pipe.get_pipeline(rest[0])
+            if not p:
+                return {"ok": False, "error": "not_found"}, "Pipeline '{0}' not found.".format(rest[0])
+            txt = render_kv_block("PIPELINE REPORT: " + p["pipeline_id"], [
+                ("STATE", str(p.get("status"))),
+                ("STRATEGY", "{0} v{1}".format(p.get("strategy_name"), (p.get("candidate") or {}).get("version", "1.0.0"))),
+                ("PROVIDER / FRESHNESS", "{0} / {1}".format(p.get("provider"), p.get("freshness"))),
+                ("DATASET ID", str((p.get("dataset_identity") or {}).get("dataset_id", ""))),
+                ("EXPERIMENT ID", str(p.get("experiment_id", ""))),
+                ("DECISION", str(p.get("decision", ""))),
+                ("FAILURE REASON", str(p.get("failure_reason") or "None")),
+            ])
+            return p, txt
+        if sub == "run" and rest:
+            obj = " ".join(rest)
+            sym = tokens[tokens.index("--symbol") + 1] if "--symbol" in tokens and tokens.index("--symbol") + 1 < len(tokens) else "RELIANCE.NS"
+            mkt = "nse" if (sym.endswith(".NS") or "india" in obj.lower() or "nse" in obj.lower()) else "us"
+            res = pipe.run(obj, sym, market=mkt)
+            return res, render_kv_block("STAGE 5 PIPELINE", [
+                ("PIPELINE ID", str(res.get("pipeline_id"))),
+                ("STATUS", str(res.get("status"))),
+                ("DECISION", str(res.get("decision"))),
+                ("EXPERIMENT ID", str(res.get("experiment_id"))),
+            ])
+        items = pipe.list_pipelines(limit=20)
+        rows = [[p["pipeline_id"], p["status"], p.get("symbol", ""), p.get("strategy_name", ""), str(p.get("decision") or "-")] for p in items]
+        return {"pipelines": items}, render_table(["PIPELINE ID", "STATE", "SYMBOL", "STRATEGY", "DECISION"], rows) if rows else "No research pipelines recorded yet."
 
     return None
 

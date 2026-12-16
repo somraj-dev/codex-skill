@@ -28,6 +28,7 @@ INTEGRATION_STATES = (
     "CONNECTED",
     "BUSY",
     "UNAVAILABLE",
+    "UNAUTHENTICATED",
     "FAILED",
     "NOT_CONFIGURED",
 )
@@ -221,7 +222,7 @@ def _check_hermes_auth():
     return False, None
 
 
-def probe_hermes_status(repo_root=ROOT, timeout=15, runner_fn=None, active_tasks=0):
+def probe_hermes_status(repo_root=ROOT, timeout=25, runner_fn=None, active_tasks=0):
     """Determine truthful Hermes integration state without fabricating connectivity."""
     cfg_ok, cfg_path, cfg_err = _check_hermes_config(repo_root=repo_root)
     exe = find_hermes_binary()
@@ -284,9 +285,13 @@ def probe_hermes_status(repo_root=ROOT, timeout=15, runner_fn=None, active_tasks
         ok_doc, rc_doc, doc_out, doc_err = False, 1, "", "Hermes LLM auth not configured (run `hermes setup` or set OPENROUTER_API_KEY / OPENAI_API_KEY)"
 
     if not ok_doc:
+        if not auth_ok and cfg_ok:
+            st_label = "UNAUTHENTICATED"
+        else:
+            st_label = "AVAILABLE" if cfg_ok else "UNAVAILABLE"
         return {
             "integration": "hermes",
-            "state": "AVAILABLE" if cfg_ok else "UNAVAILABLE",
+            "state": st_label,
             "installed": True,
             "configured": cfg_ok,
             "connected": False,
@@ -300,13 +305,30 @@ def probe_hermes_status(repo_root=ROOT, timeout=15, runner_fn=None, active_tasks
             "checked_at": _utc_iso(),
         }
 
+    if not auth_ok:
+        return {
+            "integration": "hermes",
+            "state": "UNAUTHENTICATED" if cfg_ok else "UNAVAILABLE",
+            "installed": True,
+            "configured": cfg_ok,
+            "connected": False,
+            "auth_configured": False,
+            "auth_source": auth_src,
+            "executable": exe,
+            "config_path": cfg_path,
+            "version": ver_out[:120],
+            "doctor_ok": bool(ok_doc),
+            "error": "Hermes LLM auth not configured (run `hermes setup` or set OPENROUTER_API_KEY / OPENAI_API_KEY)",
+            "checked_at": _utc_iso(),
+        }
+
     state = "BUSY" if active_tasks > 0 else ("CONNECTED" if cfg_ok else "AVAILABLE")
     return {
         "integration": "hermes",
         "state": state,
         "installed": True,
         "configured": cfg_ok,
-        "connected": bool(cfg_ok and ok_doc),
+        "connected": bool(cfg_ok and ok_doc and auth_ok),
         "auth_configured": auth_ok,
         "auth_source": auth_src,
         "executable": exe,

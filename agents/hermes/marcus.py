@@ -721,15 +721,14 @@ def format_tasks_view(data, pal):
         [
             t.get("task_id", ""),
             t.get("task_type", ""),
-            bus.canonical_lifecycle_state(t.get("status")),
-            str(t.get("assigned_to") or "-"),
-            ",".join(t.get("dependency_ids") or []) or "-",
-            str(t.get("retry_count", 0)),
-            str(t.get("error_details") or "-")[:40],
+            str(t.get("status") or bus.canonical_lifecycle_state(t.get("status"))),
+            str(t.get("created_at") or "-")[:19],
+            str(t.get("updated_at") or "-")[:19],
+            str(t.get("failure_reason") or t.get("error_details") or "-")[:40],
         ]
         for t in tasks[-30:]
     ]
-    lines.append(render_table(["TASK ID", "TYPE", "STATE", "AGENT", "DEPS", "RETRIES", "DETAIL"], rows))
+    lines.append(render_table(["TASK ID", "TYPE", "STATUS", "CREATED", "UPDATED", "FAILURE / DETAIL"], rows))
     return "\n".join(lines)
 
 
@@ -963,15 +962,32 @@ def _dispatch_command(args, pal):
         data = build_performance(paths, period=args.period, since=args.since)
         return data, format_performance(data, pal)
     if args.command == "trades":
+        if getattr(args, "attribution", False):
+            from paper_execution import PaperExecutionEngine
+            eng = PaperExecutionEngine(base_dir=args.base_dir, permissions_path=os.path.join(_HERE, "permissions.yaml"))
+            attr = eng.attribution_report()
+            return attr, "TRADE ATTRIBUTION: closed_trades={0} | realized_pnl={1} | total_costs={2}".format(
+                attr["portfolio"]["closed_trades"], attr["portfolio"]["realized_pnl"], attr["portfolio"]["total_costs"]
+            )
         data = build_trades_summary(paths, agent=args.agent)
         return data, format_trades_summary(data, pal)
     if args.command == "strategies":
+        if getattr(args, "paper_performance", False):
+            from paper_execution import PaperExecutionEngine
+            eng = PaperExecutionEngine(base_dir=args.base_dir, permissions_path=os.path.join(_HERE, "permissions.yaml"))
+            attr = eng.attribution_report()
+            return attr["strategies"], json.dumps(attr["strategies"], indent=2)
         data = build_strategies_performance(paths)
         return data, format_strategies_performance(data, pal)
     if args.command == "backtest":
         data = build_backtest_report(paths)
         return data, format_backtest_report(data, pal)
     if args.command == "risk":
+        if getattr(args, "portfolio", False):
+            from paper_execution import PaperExecutionEngine
+            eng = PaperExecutionEngine(base_dir=args.base_dir, permissions_path=os.path.join(_HERE, "permissions.yaml"))
+            rk = eng.portfolio_risk()
+            return rk, json.dumps(rk, indent=2)
         data = build_risk_report(paths)
         return data, format_risk_report(data, pal)
     if args.command == "stress-test":
@@ -987,13 +1003,25 @@ def _dispatch_command(args, pal):
         data = build_agents_activity(paths)
         return data, format_agents_activity(data, pal)
     if args.command == "tasks":
-        q_doc = bus._read_queue(paths["tasks"])
-        tasks = list(q_doc.get("tasks") or [])
+        from task_lifecycle import PersistentTaskRegistry
+        reg = PersistentTaskRegistry(base_dir=args.base_dir)
+        status_filter = getattr(args, "status", None)
         if getattr(args, "running", False):
-            tasks = [t for t in tasks if t.get("status") == "running"]
-        elif getattr(args, "failed", False):
-            tasks = [t for t in tasks if t.get("status") in ("failed", "rejected", "blocked", "timed_out")]
-        data = {"tasks": tasks}
+            status_filter = "RUNNING"
+        sup_tasks = reg.list_tasks(status=status_filter, limit=50)
+        if getattr(args, "failed", False):
+            sup_tasks = [t for t in reg.list_tasks(limit=100) if t.get("status") in ("FAILED", "CANCELLED", "PARTIALLY_COMPLETED")]
+        if not sup_tasks and os.path.isfile(paths["tasks"]):
+            q_doc = bus._read_queue(paths["tasks"])
+            legacy = list(q_doc.get("tasks") or [])
+            if getattr(args, "running", False):
+                legacy = [t for t in legacy if t.get("status") == "running"]
+            elif getattr(args, "failed", False):
+                legacy = [t for t in legacy if t.get("status") in ("failed", "rejected", "blocked", "timed_out")]
+            elif status_filter:
+                legacy = [t for t in legacy if str(t.get("status", "")).upper() == str(status_filter).upper()]
+            sup_tasks = legacy
+        data = {"tasks": sup_tasks, "source": "PersistentTaskRegistry"}
         return data, format_tasks_view(data, pal)
     if args.command == "memory":
         if getattr(args, "strategies", False):
@@ -1051,6 +1079,14 @@ def _dispatch_command(args, pal):
         }
         return data, format_system_agents(data, pal)
     if args.command == "research":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        if getattr(args, "status", False):
+            return p92.handle_phase9_2_command("/research", ["status"], base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+        if getattr(args, "history", False):
+            return p92.handle_phase9_2_command("/research", ["history"], base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+        if getattr(args, "report", None):
+            return p92.handle_phase9_2_command("/pipeline", ["report", args.report], base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
         syms = [s.strip() for s in args.symbols.split(",") if s.strip()]
         data = p3_loop.run_autonomous_research(
             args.objective or ("Research " + args.symbols),
@@ -1094,6 +1130,11 @@ def _dispatch_command(args, pal):
             pal,
         )
     if args.command == "experiments":
+        from strategy_registry import StrategyRegistry
+        if StrategyRegistry(base_dir=args.base_dir).list_experiments(limit=1):
+            perms_path = os.path.join(_HERE, "permissions.yaml")
+            from cli import phase9_2_handlers as p92
+            return p92.handle_phase9_2_command("/experiments", [], base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
         recs = p3_mem.load_records("experiments", base_dir=args.base_dir)["records"]
         return {"experiments": recs}, format_phase3_store(
             "PHASE 3 EXPERIMENTS", recs, ["EXP ID", "STRATEGY", "SPLIT", "STATUS", "SHARPE", "RET%", "SPARK"],
@@ -1162,6 +1203,20 @@ def _dispatch_command(args, pal):
             pal,
         )
     if args.command == "portfolio":
+        from paper_execution import PaperExecutionEngine
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        if getattr(args, "reconcile", False):
+            rec = PaperExecutionEngine(base_dir=args.base_dir, permissions_path=perms_path).reconcile_portfolio()
+            return rec, json.dumps(rec, indent=2)
+        if getattr(args, "exposure", False):
+            rk = PaperExecutionEngine(base_dir=args.base_dir, permissions_path=perms_path).portfolio_risk()
+            return rk, json.dumps(rk, indent=2)
+        if getattr(args, "attribution", False) or getattr(args, "performance", False):
+            attr = PaperExecutionEngine(base_dir=args.base_dir, permissions_path=perms_path).attribution_report()
+            return attr, json.dumps(attr["portfolio"], indent=2)
+        if getattr(args, "allocation", False):
+            alloc = PaperExecutionEngine(base_dir=args.base_dir, permissions_path=perms_path).allocate_capital([])
+            return alloc, json.dumps(alloc, indent=2)
         data = build_portfolio_view(paths)
         return data, format_portfolio(data, pal)
     if args.command == "journal":
@@ -1186,6 +1241,132 @@ def _dispatch_command(args, pal):
         perms_path = os.path.join(_HERE, "permissions.yaml")
         res = p7_handlers.handle_phase7_command("/market", [], {}, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
         return res if res is not None else ({"status": "ERROR"}, "Market handler unavailable.")
+    if args.command == "task":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = [args.action_or_id] + ([args.task_id] if getattr(args, "task_id", None) else [])
+        if len(toks) == 1:
+            toks = ["show", toks[0]]
+        res = p92.handle_phase9_2_command("/tasks", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+        return res if res is not None else ({"status": "ERROR"}, "Task handler unavailable.")
+    if args.command == "supervisor":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        res = p92.handle_phase9_2_command("/supervisor", [args.subcmd], base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+        return res if res is not None else ({"status": "ERROR"}, "Supervisor handler unavailable.")
+    if args.command == "events":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = []
+        if getattr(args, "symbol", None):
+            toks.extend(["--symbol", args.symbol])
+        if getattr(args, "severity", None):
+            toks.extend(["--severity", args.severity])
+        if getattr(args, "status", None):
+            toks.extend(["--status", args.status])
+        return p92.handle_phase9_2_command("/events", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "event":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        return p92.handle_phase9_2_command("/events", ["show", args.event_id], base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "alerts":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = []
+        if getattr(args, "status", None):
+            toks.extend(["--status", args.status])
+        if getattr(args, "severity", None):
+            toks.extend(["--severity", args.severity])
+        if getattr(args, "symbol", None):
+            toks.extend(["--symbol", args.symbol])
+        return p92.handle_phase9_2_command("/alerts", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "alert":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        return p92.handle_phase9_2_command("/alerts", [args.action, args.alert_id], base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "monitor":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = [args.subcmd] + ([args.target] if getattr(args, "target", None) else [])
+        return p92.handle_phase9_2_command("/monitor", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "experiment":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        if args.action_or_id in ("compare", "report", "show"):
+            toks = [args.action_or_id] + [x for x in (args.id1, args.id2) if x]
+        else:
+            toks = ["show", args.action_or_id]
+        return p92.handle_phase9_2_command("/experiments", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "pipeline":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        if getattr(args, "cancel", None):
+            toks = ["cancel", args.cancel]
+        elif getattr(args, "report", None):
+            toks = ["report", args.report]
+        elif getattr(args, "pipeline_id", None):
+            toks = ["show", args.pipeline_id]
+        else:
+            toks = []
+        return p92.handle_phase9_2_command("/pipeline", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "health":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = ["--full"] if getattr(args, "full", False) else []
+        return p92.handle_phase9_2_command("/health", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "diagnostics":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = ["--verify"] if getattr(args, "verify", False) else []
+        return p92.handle_phase9_2_command("/diagnostics", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "verify":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = ["--stage", str(args.stage)] if getattr(args, "stage", None) is not None else ["--all"]
+        return p92.handle_phase9_2_command("/verify", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "resilience":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = ["--report"] if getattr(args, "report", False) else []
+        return p92.handle_phase9_2_command("/resilience", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "safety":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = ["--audit"] if getattr(args, "audit", False) else []
+        return p92.handle_phase9_2_command("/safety", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "readiness":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = ["--report"] if getattr(args, "report", False) else []
+        return p92.handle_phase9_2_command("/readiness", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "paper":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = []
+        if getattr(args, "audit", False):
+            toks.append("--audit")
+        elif getattr(args, "subcmd", None):
+            toks.append(args.subcmd)
+            if getattr(args, "target", None):
+                toks.append(args.target)
+        if getattr(args, "status", None):
+            toks.extend(["--status", args.status])
+        if getattr(args, "report", False):
+            toks.append("--report")
+        return p92.handle_phase9_2_command("/paper", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
+    if args.command == "execution":
+        perms_path = os.path.join(_HERE, "permissions.yaml")
+        from cli import phase9_2_handlers as p92
+        toks = []
+        if getattr(args, "stress_test", False):
+            toks.append("--stress-test")
+        elif getattr(args, "profile", None):
+            toks.extend(["--profile", args.profile])
+        else:
+            toks.append("--profiles")
+        if getattr(args, "report", False):
+            toks.append("--report")
+        return p92.handle_phase9_2_command("/execution", toks, base_dir=args.base_dir, permissions_path=perms_path, pal=pal)
     raise ValueError("Unsupported command: {0}".format(args.command))
 
 
@@ -1507,10 +1688,12 @@ def build_parser():
     sp_tr = sub.add_parser("trades", help="Executed trades summary")
     sp_tr.add_argument("--summary", action="store_true", default=True, help="Show trades summary")
     sp_tr.add_argument("--agent", default=None, help="Filter trades by agent (e.g. hermes, codex, marcus)")
+    sp_tr.add_argument("--attribution", action="store_true", help="Show Stage 7 trade-level attribution")
     _add_common(sp_tr)
 
     sp_st = sub.add_parser("strategies", help="Strategy performance leaderboard")
     sp_st.add_argument("--performance", action="store_true", default=True, help="Show strategy leaderboard")
+    sp_st.add_argument("--paper-performance", action="store_true", help="Show Stage 7 paper strategy attribution")
     _add_common(sp_st)
 
     sp_bt = sub.add_parser("backtest", help="Backtest validation report")
@@ -1519,6 +1702,7 @@ def build_parser():
 
     sp_rk = sub.add_parser("risk", help="Portfolio risk and exposure report")
     sp_rk.add_argument("--report", action="store_true", default=True, help="Show risk report")
+    sp_rk.add_argument("--portfolio", action="store_true", help="Show Stage 7 portfolio risk & concentration")
     _add_common(sp_rk)
 
     sp_ss = sub.add_parser("stress-test", help="Historical and simulated stress-test report")
@@ -1533,11 +1717,84 @@ def build_parser():
     sp_ag.add_argument("--capabilities", action="store_true", help="Show agent capabilities and engines")
     _add_common(sp_ag)
 
-    sp_tk = sub.add_parser("tasks", help="Task bus pipeline, running/failed tasks, and history")
+    sp_tk = sub.add_parser("tasks", help="Supervisor task registry, status filtering, and history")
+    sp_tk.add_argument("--status", default=None, help="Filter by lifecycle status (e.g. RUNNING, COMPLETED, FAILED, CANCELLED)")
     sp_tk.add_argument("--running", action="store_true", help="Show currently running tasks")
-    sp_tk.add_argument("--failed", action="store_true", help="Show failed, rejected, blocked, or timed-out tasks")
+    sp_tk.add_argument("--failed", action="store_true", help="Show failed, cancelled, or partially completed tasks")
     sp_tk.add_argument("--history", action="store_true", help="Show full task history")
     _add_common(sp_tk)
+
+    sp_tsk = sub.add_parser("task", help="Inspect, cancel, or view history of a supervisor task")
+    sp_tsk.add_argument("action_or_id", help="Task ID, or 'cancel' / 'history'")
+    sp_tsk.add_argument("task_id", nargs="?", default=None, help="Task ID when action is 'cancel' or 'history'")
+    _add_common(sp_tsk)
+
+    sp_sup = sub.add_parser("supervisor", help="Inspect HermesSupervisor status or recover interrupted tasks")
+    sp_sup.add_argument("subcmd", nargs="?", default="status", choices=["status", "recover"], help="Supervisor subcommand")
+    _add_common(sp_sup)
+
+    sp_evs = sub.add_parser("events", help="List detected market & data-quality events")
+    sp_evs.add_argument("--symbol", default=None, help="Filter by symbol")
+    sp_evs.add_argument("--severity", default=None, help="Filter by severity (INFO/LOW/MEDIUM/HIGH/CRITICAL)")
+    sp_evs.add_argument("--status", default=None, help="Filter by status (ACTIVE/UPDATED/RESOLVED)")
+    _add_common(sp_evs)
+
+    sp_ev = sub.add_parser("event", help="Inspect a single event by ID")
+    sp_ev.add_argument("event_id", help="Event ID (e.g. EVT-12345678)")
+    _add_common(sp_ev)
+
+    sp_alts = sub.add_parser("alerts", help="List persistent market-intelligence alerts")
+    sp_alts.add_argument("--status", default=None, help="Filter by status (ACTIVE/ACKNOWLEDGED/DISMISSED/RESOLVED)")
+    sp_alts.add_argument("--severity", default=None, help="Filter by severity")
+    sp_alts.add_argument("--symbol", default=None, help="Filter by symbol")
+    _add_common(sp_alts)
+
+    sp_alt = sub.add_parser("alert", help="Acknowledge, dismiss, or resolve an alert")
+    sp_alt.add_argument("action", choices=["acknowledge", "dismiss", "resolve"], help="Alert action")
+    sp_alt.add_argument("alert_id", help="Alert ID (e.g. ALT-12345678)")
+    _add_common(sp_alt)
+
+    sp_mon = sub.add_parser("monitor", help="Control continuous market monitor")
+    sp_mon.add_argument("subcmd", nargs="?", default="status", choices=["status", "add", "remove", "pause", "resume", "start", "stop", "history"], help="Monitor action")
+    sp_mon.add_argument("target", nargs="?", default=None, help="Symbol target for add/remove")
+    _add_common(sp_mon)
+
+    sp_hlth = sub.add_parser("health", help="Run unified MARCUS system health assessment")
+    sp_hlth.add_argument("--full", action="store_true", help="Run full engine CLI and skill checks")
+    _add_common(sp_hlth)
+
+    sp_diag = sub.add_parser("diagnostics", help="Run MARCUS diagnostics and optional independent verification")
+    sp_diag.add_argument("--verify", action="store_true", help="Include independent Stage 1-5 verification")
+    _add_common(sp_diag)
+
+    sp_ver = sub.add_parser("verify", help="Independently verify Stage 1-5 persisted artifacts")
+    sp_ver.add_argument("--stage", type=int, choices=[1, 2, 3, 4, 5], default=None, help="Verify a single stage (1-5)")
+    sp_ver.add_argument("--all", action="store_true", help="Verify all stages 1-5")
+    _add_common(sp_ver)
+
+    sp_resl = sub.add_parser("resilience", help="Run Stage 6 failure-injection and resilience diagnostics")
+    sp_resl.add_argument("--report", action="store_true", help="Show resilience diagnostics report")
+    _add_common(sp_resl)
+
+    sp_saf = sub.add_parser("safety", help="Audit immutable safety invariants and paper-only boundaries")
+    sp_saf.add_argument("--audit", action="store_true", help="Run full safety invariant audit")
+    _add_common(sp_saf)
+
+    sp_rdy = sub.add_parser("readiness", help="Assess Stage 6 paper-trading readiness")
+    sp_rdy.add_argument("--report", action="store_true", help="Generate and persist readiness report")
+    _add_common(sp_rdy)
+
+    sp_exp = sub.add_parser("experiment", help="Inspect, compare, or report on strategy experiments")
+    sp_exp.add_argument("action_or_id", help="Experiment ID, or 'compare' / 'report' / 'show'")
+    sp_exp.add_argument("id1", nargs="?", default=None, help="First experiment ID")
+    sp_exp.add_argument("id2", nargs="?", default=None, help="Second experiment ID for compare")
+    _add_common(sp_exp)
+
+    sp_pip = sub.add_parser("pipeline", help="Inspect, report, or cancel Stage 5 research-to-backtest pipelines")
+    sp_pip.add_argument("pipeline_id", nargs="?", default=None, help="Pipeline ID to inspect")
+    sp_pip.add_argument("--cancel", default=None, help="Cancel pipeline by ID")
+    sp_pip.add_argument("--report", default=None, help="Show pipeline report by ID")
+    _add_common(sp_pip)
 
     sp_mem = sub.add_parser("memory", help="Query persistent Marcus intelligence memory")
     sp_mem.add_argument("--search", default=None, help="Search query across memory categories")
@@ -1574,6 +1831,9 @@ def build_parser():
     sp_res.add_argument("--market", choices=["us", "nse"], default="us")
     sp_res.add_argument("--offline", default=None, help="Offline fixture directory")
     sp_res.add_argument("--max-evals", type=int, default=8, help="Optimization evaluation budget")
+    sp_res.add_argument("--status", action="store_true", help="Show research task status")
+    sp_res.add_argument("--history", action="store_true", help="Show research history")
+    sp_res.add_argument("--report", default=None, help="Show pipeline report by ID")
     _add_common(sp_res)
 
     for p3_name, p3_help in (
@@ -1595,7 +1855,27 @@ def build_parser():
     _add_common(sp_strat)
 
     sp_pf = sub.add_parser("portfolio", help="Paper portfolio summary and open positions")
+    sp_pf.add_argument("--performance", action="store_true", help="Show Stage 7 portfolio performance")
+    sp_pf.add_argument("--exposure", action="store_true", help="Show Stage 7 portfolio exposure & concentration")
+    sp_pf.add_argument("--allocation", action="store_true", help="Show Stage 7 capital allocation summary")
+    sp_pf.add_argument("--attribution", action="store_true", help="Show Stage 7 portfolio attribution")
+    sp_pf.add_argument("--reconcile", action="store_true", help="Run Stage 7 read-only portfolio reconciliation")
     _add_common(sp_pf)
+
+    sp_pap = sub.add_parser("paper", help="Stage 7 paper portfolio, orders, fills, positions, and audit")
+    sp_pap.add_argument("subcmd", nargs="?", default="portfolio", choices=["portfolio", "orders", "order", "fills", "positions", "execution", "costs"], help="Paper subcommand")
+    sp_pap.add_argument("target", nargs="?", default=None, help="Order ID for 'paper order <id>'")
+    sp_pap.add_argument("--status", default=None, help="Filter orders by status")
+    sp_pap.add_argument("--report", action="store_true", help="Render execution/costs report")
+    sp_pap.add_argument("--audit", action="store_true", help="Show paper execution audit & reconciliation")
+    _add_common(sp_pap)
+
+    sp_exe = sub.add_parser("execution", help="Stage 7 execution profiles and deterministic stress testing")
+    sp_exe.add_argument("--profiles", action="store_true", help="List available execution profiles")
+    sp_exe.add_argument("--profile", default=None, help="Inspect a specific execution profile")
+    sp_exe.add_argument("--stress-test", action="store_true", help="Run deterministic execution stress test")
+    sp_exe.add_argument("--report", action="store_true", help="Include full report output")
+    _add_common(sp_exe)
 
     sp_jr = sub.add_parser("journal", help="Trade journal summary and recent entries")
     sp_jr.add_argument("--limit", type=int, default=20, help="Max recent entries to display (default: 20)")

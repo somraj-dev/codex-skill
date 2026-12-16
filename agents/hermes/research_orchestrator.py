@@ -34,6 +34,13 @@ import phase4_regime as p4_reg  # noqa: E402
 import phase4_risk as p4_risk  # noqa: E402
 from research_memory import ResearchMemoryStore  # noqa: E402
 from research_models import utc_iso  # noqa: E402
+from task_lifecycle import (  # noqa: E402
+    PersistentTaskRegistry,
+    RetryPolicy,
+    build_checkpoint,
+    classify_error,
+    validate_checkpoint,
+)
 
 UTC = timezone.utc
 
@@ -205,6 +212,7 @@ class ResearchOrchestrator(object):
         self.handoff_fn = handoff_fn
         self.tasks_path = os.path.join(base_dir, "state", "research_tasks.json")
         self.memory = ResearchMemoryStore(base_dir=base_dir)
+        self.registry = PersistentTaskRegistry(base_dir=base_dir)
         self._lock = threading.Lock()
         self._agent_status = {aid: "IDLE" for aid in SPECIALIST_AGENTS}
         self._cancelled_tasks = set()
@@ -274,15 +282,28 @@ class ResearchOrchestrator(object):
         })
         self._save_task_record(task_doc)
 
-    def _run_with_retries(self, agent_id, fn, timeout_s, max_retries=1):
+    def _run_with_retries(self, agent_id, fn, timeout_s, max_retries=1, is_cancelled_fn=None):
+        policy = RetryPolicy(max_retries=max_retries)
         attempts = 0
         res = None
-        while attempts <= int(max_retries):
+        while attempts <= policy.max_retries:
+            if is_cancelled_fn and is_cancelled_fn():
+                return _build_agent_result(
+                    agent_id,
+                    status="CANCELLED",
+                    summary="Cancelled before attempt {0}".format(attempts + 1),
+                    epistemic_label="INSUFFICIENT DATA",
+                    error="CANCELLED",
+                )
             attempts += 1
             res = self._run_with_timeout(agent_id, fn, timeout_s)
             res["attempts"] = attempts
             if res.get("status") not in ("FAILED", "TIMED_OUT"):
                 return res
+            if res.get("retryable") is False:
+                return res
+            if attempts <= policy.max_retries:
+                time.sleep(policy.delay_for_attempt(attempts))
         return res
 
     def get_agent_statuses(self):
@@ -325,25 +346,61 @@ class ResearchOrchestrator(object):
         except Exception as exc:
             with self._lock:
                 self._agent_status[agent_id] = "FAILED"
-            return _build_agent_result(
+            err_cls, retryable = classify_error(exc)
+            r = _build_agent_result(
                 agent_id,
                 status="FAILED",
-                summary="Agent execution failed: {0}".format(exc),
+                summary="Agent execution failed ({0}): {1}".format(err_cls, exc),
                 epistemic_label="INSUFFICIENT DATA",
                 error=str(exc),
                 duration_ms=(time.time() - t0) * 1000,
             )
+            r["error_class"] = err_cls
+            r["retryable"] = retryable
+            return r
         finally:
             ex.shutdown(wait=False)
 
-    def run_investigation(self, objective, symbols=None, market="us", strategy="momentum_breakout", offline_bars_map=None, agent_overrides=None, priority=5, max_retries=1, resume_task_id=None):
+    def run_investigation(self, objective, symbols=None, market="us", strategy="momentum_breakout", offline_bars_map=None, agent_overrides=None, priority=5, max_retries=1, resume_task_id=None, idempotency_key=None):
         """Run a full multi-agent DAG investigation with lifecycle checkpoints & recovery."""
         existing = self.get_task(resume_task_id) if resume_task_id else None
-        task_id = existing["task_id"] if existing else "RT-{0}".format(uuid.uuid4().hex[:8].upper())
-        obj_str = str(objective or (existing or {}).get("objective") or "Market research investigation").strip()
+        sup_existing = self.registry.get_task(resume_task_id) if resume_task_id else None
+        if sup_existing and sup_existing.get("status") in ("COMPLETED", "PARTIALLY_COMPLETED"):
+            res_prev = existing or {"ok": True, "task_id": sup_existing["task_id"], "status": sup_existing["status"]}
+            res_prev["already_completed"] = True
+            return res_prev
+        if sup_existing and sup_existing.get("cancel_requested"):
+            return {"ok": False, "task_id": sup_existing["task_id"], "status": "CANCELLED", "error": "Task was cancelled."}
+
+        task_id = existing["task_id"] if existing else (sup_existing["task_id"] if sup_existing else "RT-{0}".format(uuid.uuid4().hex[:8].upper()))
+        obj_str = str(objective or (existing or {}).get("objective") or (sup_existing or {}).get("operation") or "Market research investigation").strip()
         is_nse = ("nse" in obj_str.lower()) or ("india" in obj_str.lower()) or ("nifty" in obj_str.lower()) or (market == "nse")
         mkt = "nse" if is_nse else "us"
         syms = [market_data.normalize_market_symbol(s) for s in (symbols or (existing or {}).get("symbols") or (["RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS"] if mkt == "nse" else ["SPY", "QQQ", "AAPL", "MSFT"]))]
+
+        if sup_existing:
+            sup_rec, created_new = sup_existing, False
+        else:
+            sup_rec, created_new = self.registry.create_task(
+                task_type="research.investigation",
+                operation=obj_str,
+                assigned_agents=sorted(SPECIALIST_AGENTS.keys()),
+                idempotency_key=idempotency_key,
+                max_retries=max_retries,
+                metadata={"market": mkt, "symbols": syms, "strategy": strategy},
+                task_id=task_id,
+            )
+        if not created_new and sup_rec.get("status") == "COMPLETED":
+            prev = self.get_task(sup_rec["task_id"])
+            if prev:
+                return prev
+        if sup_rec.get("status") == "CREATED":
+            self.registry.transition(sup_rec["task_id"], "QUEUED", step="queued", note="Queued for research orchestrator")
+        if self.registry.is_cancel_requested(sup_rec["task_id"]):
+            self.registry.request_cancel(sup_rec["task_id"], "Cancelled before execution")
+            return {"ok": False, "task_id": sup_rec["task_id"], "status": "CANCELLED", "error": "Cancelled before execution"}
+        if sup_rec.get("status") != "RUNNING":
+            self.registry.transition(sup_rec["task_id"], "RUNNING", step="stage1", note="Starting or resuming specialist agents")
 
         task_doc = existing or {
             "task_id": task_id,
@@ -375,25 +432,47 @@ class ResearchOrchestrator(object):
         self._transition_task(task_doc, "PLANNING", "Selecting universe and market-data providers")
 
         # Collect market data upfront (shared verified input)
+        from market_data_validation import compute_dataset_identity, validate_ohlcv_dataset
         bars_map = {}
         data_sources = set(task_doc.get("data_sources") or [])
+        data_provenance = {}
         if offline_bars_map:
             for s, b in offline_bars_map.items():
                 ns = market_data.normalize_market_symbol(s)
-                bars_map[ns] = {"ok": True, "provider": "offline_fixture", "data_status": "HISTORICAL", "bars": b}
+                val_res = validate_ohlcv_dataset(b, ns, interval="1d")
+                is_valid = val_res.get("validation_status") in ("VALID", "VALID_WITH_WARNINGS", "DEGRADED")
+                clean_b = val_res.get("clean_bars") or []
+                ds_id = compute_dataset_identity(clean_b, provider="offline_fixture", symbol=ns, exchange=mkt.upper(), timeframe="1d")
+                bars_map[ns] = {
+                    "ok": is_valid,
+                    "provider": "offline_fixture",
+                    "data_status": "HISTORICAL",
+                    "validation_status": val_res.get("validation_status"),
+                    "dataset_identity": ds_id,
+                    "bars": clean_b if is_valid else [],
+                }
                 data_sources.add("offline_fixture")
+                data_provenance[ns] = {"provider": "offline_fixture", "data_status": "HISTORICAL", "validation_status": val_res.get("validation_status"), "dataset_identity": ds_id}
         else:
             reg = market_data.ProviderRegistry(base_dir=self.base_dir)
             for s in syms:
-                res = reg.get_ohlcv(s, timeframe="1d", range_str="6mo")
+                res = reg.fetch_market_data({"symbol": s, "timeframe": "1d", "range_str": "6mo"})
                 bars_map[s] = res
                 if res.get("provider"):
                     data_sources.add(res["provider"])
+                if res.get("provenance"):
+                    data_provenance[s] = res["provenance"]
 
         task_doc["data_sources"] = sorted(data_sources)
+        task_doc["data_provenance"] = data_provenance
         self._transition_task(task_doc, "RUNNING", "Executing Stage 1 specialist agents concurrently")
 
         agent_results = dict(task_doc.get("agent_results") or {})
+        if sup_rec.get("checkpoint"):
+            cp_ok, _ = validate_checkpoint(sup_rec["checkpoint"], expected_task_id=task_id)
+            if cp_ok:
+                for k, v in (sup_rec["checkpoint"].get("completed_results") or {}).items():
+                    agent_results.setdefault(k, v)
         overrides = dict(agent_overrides or {})
 
         def _make_task(aid, default_fn):
@@ -406,11 +485,17 @@ class ResearchOrchestrator(object):
             t0 = time.time()
             valid = [s for s, d in bars_map.items() if d.get("ok")]
             mkt_open, sess_state = market_data.is_market_open(mkt)
+            from alert_manager import AlertManager
+            am = AlertManager(base_dir=self.base_dir)
+            rel_events = []
+            for s in syms:
+                rel_events.extend(am.list_events(symbol=s, limit=5))
+            rel_ids = [e.get("event_id") for e in rel_events if e.get("event_id")]
             return _build_agent_result(
                 "market_intelligence_agent",
                 status="COMPLETED" if valid else "UNAVAILABLE",
-                summary="Market {0} ({1}); {2}/{3} symbols have market data.".format(mkt.upper(), sess_state, len(valid), len(syms)),
-                findings={"market": mkt, "market_open": mkt_open, "session_state": sess_state, "valid_symbols": valid},
+                summary="Market {0} ({1}); {2}/{3} symbols have market data; {4} related event(s).".format(mkt.upper(), sess_state, len(valid), len(syms), len(rel_ids)),
+                findings={"market": mkt, "market_open": mkt_open, "session_state": sess_state, "valid_symbols": valid, "related_event_ids": rel_ids, "related_events": rel_events[:10]},
                 sources=sorted(data_sources) or ["market_data"],
                 epistemic_label="VERIFIED" if valid else "PROVIDER UNAVAILABLE",
                 duration_ms=(time.time() - t0) * 1000,
@@ -578,8 +663,15 @@ class ResearchOrchestrator(object):
                 self._record_handoff("hermes_supervisor", aid, obj_str, task_id, agent_results[aid]["status"])
         task_doc["agent_results"] = agent_results
         task_doc["checkpoints"]["stage1"] = utc_iso()
-        if task_id in self._cancelled_tasks:
+        cp1 = build_checkpoint(
+            task_id, ["stage1"], "stage2", agent_results, ["stage2", "stage3", "stage4"],
+            metadata={"market": mkt, "symbols": syms},
+        )
+        self.registry.transition(task_id, "CHECKPOINTED", step="stage1", note="Stage 1 checkpoint saved", checkpoint=cp1)
+        if task_id in self._cancelled_tasks or self.registry.is_cancel_requested(task_id):
+            self.registry.request_cancel(task_id, "Cancelled after Stage 1")
             return self.cancel_task(task_id)["task"]
+        self.registry.transition(task_id, "RUNNING", step="stage2", note="Resuming Stage 2")
 
         # Stage 2: Risk Intelligence + Portfolio Analyst (depend on Stage 1)
         def _run_risk():
@@ -712,11 +804,25 @@ class ResearchOrchestrator(object):
             final_status = "PARTIALLY_COMPLETED" if agent_results["research_synthesis_agent"].get("status") == "COMPLETED" else "FAILED"
 
         task_doc["agent_results"] = agent_results
+        task_doc["related_event_ids"] = ((agent_results.get("market_intelligence_agent") or {}).get("findings") or {}).get("related_event_ids", [])
         task_doc["conflicts"] = conflicts
         task_doc["errors"] = ["{0}: {1}".format(a, agent_results[a].get("error")) for a in failed_agents]
         task_doc["warnings"] = ["{0}: {1}".format(a, agent_results[a].get("summary")) for a in unavail_agents]
         task_doc["completed_at"] = utc_iso()
         self._transition_task(task_doc, final_status, "Investigation finished with status {0}".format(final_status))
+
+        cp_final = build_checkpoint(
+            task_id, ["stage1", "stage2", "stage3", "stage4"], "done", agent_results, [],
+            metadata={"market": mkt, "symbols": syms},
+        )
+        self.registry.transition(
+            task_id,
+            final_status,
+            step="done",
+            note="Finished with {0}".format(final_status),
+            failure_reason="; ".join(task_doc["errors"]) if task_doc["errors"] else None,
+            checkpoint=cp_final,
+        )
 
         mem_res = self.memory.create_record(
             objective=obj_str,
