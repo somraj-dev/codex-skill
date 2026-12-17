@@ -35,6 +35,7 @@ from cli import stage2_handlers as s2_handlers  # noqa: E402
 from cli import stage3_handlers as s3_handlers  # noqa: E402
 from cli import session_manager as s3_sm  # noqa: E402
 from cli import query_router as s3_qr  # noqa: E402
+from cli import codex_ui  # noqa: E402
 from cli import interactive_shell as p7_shell  # noqa: E402
 from cli import phase7_handlers as p7_handlers  # noqa: E402
 from intelligence import (  # noqa: E402
@@ -82,6 +83,9 @@ class _Palette(object):
 
     def red(self, text):
         return self._wrap("31", text)
+
+    def dim(self, text):
+        return self._wrap("2", text)
 
     def yellow(self, text):
         return self._wrap("33", text)
@@ -1413,6 +1417,8 @@ def handle_shell_line(line, sess, base_dir="trader", permissions_path="agents/he
     raw = str(line or "").strip()
     if not raw:
         return {"exit_requested": False, "output": "", "payload": None}
+    if raw == "?":
+        return {"exit_requested": False, "output": codex_ui.render_shortcuts_help(pal=pal), "payload": {"shortcuts": True}}
 
     if raw.startswith("/"):
         parts = shlex.split(raw)
@@ -1624,14 +1630,20 @@ def run_shell(args, pal):
         print(json.dumps({"event": "session_start", "session": sess, "health": health, "warnings": warnings}))
     else:
         p7_shell.setup_readline_completion(base_dir=base_dir)
-        print(p7_shell.render_terminal_header(sess, health, base_dir=base_dir, permissions_path=permissions_path, pal=pal))
+        print(codex_ui.render_idle_screen(
+            cwd=os.getcwd(),
+            version=p7_shell.MARCUS_VERSION,
+            pal=pal,
+            clear_screen=bool(getattr(sys.stdout, "isatty", lambda: False)()),
+        ))
         for w in warnings:
             print(pal.yellow("WARNING: " + w))
         print("")
 
     while True:
         try:
-            line = input("marcus > " if not args.json else "")
+            prompt_str = (pal.cyan("> ") if (pal and pal.use_color) else "> ") if not args.json else ""
+            line = input(prompt_str)
         except EOFError:
             session_mod.close_session(sess, status="closed", base_dir=base_dir)
             if args.json:
@@ -1647,14 +1659,17 @@ def run_shell(args, pal):
                 print("\nInterrupted. Session {0} saved with interrupted status for recovery.".format(sess["session_id"]))
             break
 
+        stripped = (line or "").strip()
+        if not args.json and stripped and not stripped.startswith("/") and stripped != "?" and stripped.split()[0] not in _CLI_COMMANDS:
+            print(codex_ui.render_processing_state(stripped, pal=pal))
+
         resp = handle_shell_line(line, sess, base_dir=base_dir, permissions_path=permissions_path, pal=pal)
         if args.json:
             if resp["payload"] is not None:
-                print(json.dumps({"event": "turn", "input": line.strip(), "payload": resp["payload"]}))
+                print(json.dumps({"event": "turn", "input": stripped, "payload": resp["payload"]}))
         else:
             if resp["output"]:
-                print(resp["output"])
-                print("")
+                print(codex_ui.render_response_state(resp["output"], pal=pal))
         if resp["exit_requested"]:
             break
     return 0

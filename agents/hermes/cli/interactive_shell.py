@@ -29,7 +29,7 @@ from cli.completion import CompletionEngine  # noqa: E402
 from cli.rendering import Palette, render_kv_block, terminal_width  # noqa: E402
 from skills.discovery import build_unified_skill_registry  # noqa: E402
 
-MARCUS_VERSION = "9.0.0"
+MARCUS_VERSION = "10.0.0"
 VALID_THEMES = ("bloomberg", "codex", "classic", "mono")
 
 
@@ -39,7 +39,7 @@ def _settings_path(base_dir="trader"):
 
 def load_cli_settings(base_dir="trader"):
     path = _settings_path(base_dir)
-    defaults = {"theme": "bloomberg", "width": terminal_width(), "debug": False, "active_model": "LOCAL_DETERMINISTIC"}
+    defaults = {"theme": "codex", "width": terminal_width(), "debug": False, "active_model": "LOCAL_DETERMINISTIC"}
     if not os.path.isfile(path):
         return defaults
     try:

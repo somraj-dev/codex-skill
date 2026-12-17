@@ -262,5 +262,8 @@ def build_default_registry():
     _add("/safety", "Core", "Audit immutable safety invariants and paper-only boundaries", usage="/safety [--audit]", availability="AVAILABLE", handler_ref="cli.phase9_2_handlers.handle_phase9_2_command")
     _add("/readiness", "Core", "Assess Stage 6 paper-trading readiness and persist immutable report", usage="/readiness [--report]", availability="AVAILABLE", handler_ref="cli.phase9_2_handlers.handle_phase9_2_command")
     _add("/execution", "Paper Trading", "Stage 7 execution profiles and deterministic stress testing", subcommands={"profiles": {"desc": "Execution profiles"}, "stress-test": {"desc": "Execution stress test"}}, availability="AVAILABLE", handler_ref="cli.phase9_2_handlers.handle_phase9_2_command")
+    _add("/connections", "Core", "Show Hermes, Codex, and MCP connector status", availability="AVAILABLE", handler_ref="cli.phase9_2_handlers.handle_phase9_2_command")
+    _add("/market-data", "Market Intelligence", "Show market-data providers, freshness, and NSE adapter status", availability="AVAILABLE", handler_ref="cli.phase9_2_handlers.handle_phase9_2_command")
+    _add("/broker", "Paper Trading", "Show paper-only broker policy and safety invariants", availability="AVAILABLE", handler_ref="cli.phase9_2_handlers.handle_phase9_2_command")
 
     return reg

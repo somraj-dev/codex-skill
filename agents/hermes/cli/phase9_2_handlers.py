@@ -604,6 +604,36 @@ def handle_phase9_2_command(cmd, args, sess=None, base_dir="trader", permissions
         tbl = [[k, str(v["slippage_bps"]), str(v["spread_bps"]), str(v["partial_fill_ratio"]), str(v["latency_ms"])] for k, v in EXECUTION_PROFILES.items()]
         return {"profiles": EXECUTION_PROFILES}, render_table(["PROFILE", "SLIP BPS", "SPREAD BPS", "FILL RATIO", "LATENCY MS"], tbl)
 
+    if c == "/connections":
+        hc = probe_all_health(base_dir=base_dir, permissions_path=permissions_path, live_probe=False)
+        integ = hc.get("integrations", {})
+        mcp_hc = hc.get("mcp", {})
+        payload = {"integrations": integ, "mcp": mcp_hc}
+        return payload, render_kv_block("MARCUS CONNECTIONS", [
+            ("HERMES", "{0} (connected={1})".format(integ.get("hermes", {}).get("state", "UNKNOWN"), integ.get("hermes", {}).get("connected", False))),
+            ("CODEX", "{0} ({1})".format(integ.get("codex", {}).get("state", "UNKNOWN"), integ.get("codex", {}).get("version", ""))),
+            ("NSE MCP", "{0} (mode={1}, official={2})".format(mcp_hc.get("status", "UNKNOWN"), mcp_hc.get("mode", ""), mcp_hc.get("is_official_nse", False))),
+        ])
+
+    if c == "/market-data":
+        hc = probe_all_health(base_dir=base_dir, permissions_path=permissions_path, live_probe=False)
+        provs = hc.get("providers", {}).get("providers", {})
+        tbl = [[name, str(info.get("status", "")), str(info.get("freshness", "")), str(info.get("mode", ""))] for name, info in provs.items() if isinstance(info, dict)]
+        return hc.get("providers", {}), render_table(["PROVIDER", "STATUS", "FRESHNESS", "MODE"], tbl) if tbl else json.dumps(hc.get("providers", {}), indent=2)
+
+    if c == "/broker":
+        from verification_readiness import audit_safety_invariants
+        saf = audit_safety_invariants(permissions_path=permissions_path, base_dir=base_dir)
+        flags = saf.get("immutable_flags", {})
+        return saf, render_kv_block("BROKER & SAFETY POLICY", [
+            ("MODE", "PAPER_SIM_ONLY (LIVE_DISABLED)"),
+            ("SAFETY AUDIT", saf.get("status", "UNKNOWN")),
+            ("LIVE TRADING", str(flags.get("live_trading", False))),
+            ("AUTONOMOUS EXECUTION", str(flags.get("autonomous_order_execution", False))),
+            ("EXPLICIT USER YES", str(flags.get("require_explicit_user_yes", True))),
+            ("SHA256 RISK PASS", str(flags.get("require_sha256_risk_pass", True))),
+        ])
+
     if c == "/logs":
         rows = logger.recent_logs(limit=20)
         tbl = [[r["timestamp"], r["component"], r["status"], r["event"][:45]] for r in rows]

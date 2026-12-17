@@ -65,7 +65,7 @@ def handle_phase7_command(cmd, args, sess, base_dir="trader", permissions_path="
     c = str(cmd or "").lower()
     tokens = list(args or [])
 
-    if c in ("/memory", "/nse", "/monitor", "/alerts", "/events", "/discover", "/experiments", "/intelligence", "/diagnostics", "/research", "/agents", "/tasks", "/data", "/strategies", "/portfolio", "/risk", "/health", "/logs", "/supervisor", "/pipeline", "/verify", "/resilience", "/safety", "/readiness", "/paper", "/execution"):
+    if c in ("/memory", "/nse", "/monitor", "/alerts", "/events", "/discover", "/experiments", "/intelligence", "/diagnostics", "/research", "/agents", "/tasks", "/data", "/strategies", "/portfolio", "/risk", "/health", "/logs", "/supervisor", "/pipeline", "/verify", "/resilience", "/safety", "/readiness", "/paper", "/execution", "/connections", "/market-data", "/broker"):
         from cli import phase9_2_handlers as p92
         res92 = p92.handle_phase9_2_command(c, tokens, sess=sess, base_dir=base_dir, permissions_path=permissions_path, pal=pal)
         if res92 is not None:
